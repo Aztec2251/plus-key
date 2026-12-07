@@ -11,16 +11,21 @@ import kotlinx.coroutines.launch
 
 /**
  * "Lock screen music full screen": when the screen turns on while locked and a media player is
- * showing (playing or paused),
- * get to ColorOS's full-screen (immersive) lock-screen player.
+ * showing (playing or paused), get to ColorOS's full-screen (immersive) lock-screen player.
  *
  * Lock-screen states, learned from captures on the OnePlus 15:
  *  FULL  media_card_immersive_container on screen          -> leave it alone
- *  PILL  capsule_item_context_container at the bottom       -> tap the pill's title text
+ *  PILL  capsule_item_context_container with a play button  -> tap the pill's title text
  *  CARD  music_viewpager_container in the notification list -> swipe it down (turns into the pill),
- *                                                              then tap the pill
- * Never acts on a screen it can't recognise, and only after seeing the same state twice in a row,
- * so a lock screen that's still drawing (or about to show full screen) isn't touched.
+ *                                                              wait 8/32 s, tap the pill
+ *
+ * Speed: one tree walk per check finds everything, and branches that never hold the player
+ * (clock, status bar, bottom buttons, PIN pad) are skipped. Checks run every 60 ms from the
+ * moment the screen turns on; it acts once the same state shows on two checks in a row, so a
+ * lock screen that's still drawing (or about to show full screen) isn't touched.
+ *
+ * Ids are compared by walking the tree: findAccessibilityNodeInfosByViewId can't see the
+ * player's views because they come from the ColorOS plugin package.
  */
 class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) {
 
@@ -34,9 +39,31 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
         private const val PILL_TEXT = P + "sub_text"
         private const val PILL_ICON = P + "img_header"
         private const val PILL_PLAY = P + "lottie_btn"
+
+        private val WANTED = setOf(IMMERSIVE, CARD, PILL, PILL_TEXT, PILL_ICON, PILL_PLAY)
+
+        /** Branches that never contain the player: not walked at all. */
+        private val SKIP = setOf(
+            S + "keyguard_style_clock", S + "keyguard_bottom_area", S + "keyguard_header",
+            S + "keyguard_bouncer_container", S + "keyguard_root_view", S + "lock_icon_view",
+            S + "keyguard_message_area_container", S + "qs_frame", S + "oplus_kgd_capsule_mask",
+            S + "keyguard_slider_layout",
+        )
+
+        private const val POLL_MS = 60L
     }
 
     private enum class State { FULL, PILL, CARD, UNKNOWN }
+
+    /** Result of one walk: first visible node for each wanted id. */
+    private class Snapshot(val nodes: Map<String, AccessibilityNodeInfo>) {
+        val state = when {
+            IMMERSIVE in nodes -> State.FULL
+            PILL in nodes && PILL_PLAY in nodes -> State.PILL
+            CARD in nodes -> State.CARD
+            else -> State.UNKNOWN
+        }
+    }
 
     private var job: Job? = null
     private val keyguard = svc.getSystemService(KeyguardManager::class.java)
@@ -51,49 +78,42 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
     private fun stillWanted() = keyguard.isKeyguardLocked
 
     private suspend fun run() {
-        delay(300)
         var actions = 0
         var last = State.UNKNOWN
         var deadline = System.currentTimeMillis() + 2500
         while (System.currentTimeMillis() < deadline && actions < 3) {
             if (!stillWanted()) return
-            val now = state()
+            val snap = scan()
+            val now = snap.state
             if (now == State.FULL) return
-            // Act only once the same recognisable state shows on two checks in a row.
             if (now != State.UNKNOWN && now == last) {
                 when (now) {
-                    State.PILL -> tapPill()
+                    State.PILL -> tapPill(snap)
                     State.CARD -> {
                         // Flow timing: swipe, wait 8/32 s, tap the pill.
-                        swipeCardDown()
+                        swipeCardDown(snap)
                         delay(250)
-                        if (mediaPill() != null) tapPill()
+                        val after = scan()
+                        if (after.state == State.PILL) tapPill(after)
                     }
                     else -> Unit
                 }
                 actions++
                 last = State.UNKNOWN
                 deadline = System.currentTimeMillis() + 1500 // give the result time to appear
-                delay(450)
+                delay(350)
                 continue
             }
             last = now
-            delay(150)
+            delay(POLL_MS)
         }
     }
 
-    private fun state(): State = when {
-        find(IMMERSIVE) != null -> State.FULL
-        mediaPill() != null -> State.PILL
-        find(CARD) != null -> State.CARD
-        else -> State.UNKNOWN
-    }
-
     /** Taps the pill's song title (or art), staying clear of its pause button. */
-    private fun tapPill() {
-        val pill = mediaPill() ?: return
-        val target = findIn(pill, PILL_TEXT) ?: findIn(pill, PILL_ICON)
-        val r = Rect().also((target ?: pill)::getBoundsInScreen)
+    private fun tapPill(snap: Snapshot) {
+        val pill = snap.nodes[PILL] ?: return
+        val target = snap.nodes[PILL_TEXT] ?: snap.nodes[PILL_ICON]
+        val r = bounds(target ?: pill)
         val x = if (target != null) r.exactCenterX() else r.left + r.width() * 0.35f
         svc.tap(x, r.exactCenterY())
     }
@@ -103,9 +123,8 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
      * from a drawn guide: starts a little right of centre, ~42% down the card, and ends ~23% of
      * the screen height lower. Speed ~1000 dp/s.
      */
-    private fun swipeCardDown() {
-        val card = find(CARD) ?: return
-        val r = Rect().also(card::getBoundsInScreen)
+    private fun swipeCardDown(snap: Snapshot) {
+        val r = bounds(snap.nodes[CARD] ?: return)
         val dm = svc.resources.displayMetrics
         val x1 = r.left + r.width() * 0.62f
         val y1 = r.top + r.height() * 0.42f
@@ -116,37 +135,38 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
         svc.swipe(x1, y1, x2, y2, ms)
     }
 
-    /** The bottom pill, but only when it's a media player (it has the play/pause button). */
-    private fun mediaPill(): AccessibilityNodeInfo? {
-        val pill = find(PILL) ?: return null
-        return pill.takeIf { findIn(it, PILL_PLAY) != null }
-    }
+    // ---------- one-pass tree walk ----------
 
-    /*
-     * Lookups walk the tree and compare ids by hand. findAccessibilityNodeInfosByViewId can't see
-     * the player's views: they come from the ColorOS plugin package, whose ids don't resolve in
-     * SystemUI's own resources. (That's why the card and full-screen states were never found.)
-     */
-    private fun find(id: String): AccessibilityNodeInfo? {
+    private fun scan(): Snapshot {
+        val found = HashMap<String, AccessibilityNodeInfo>()
         for (w in runCatching { svc.windows }.getOrDefault(emptyList())) {
             val root = w.root ?: continue
-            findIn(root, id)?.let { return it }
+            if (root.packageName?.toString() != "com.android.systemui") continue
+            walk(root, found, 0)
+            if (IMMERSIVE in found) break
         }
-        return null
+        return Snapshot(found)
     }
 
-    private fun findIn(node: AccessibilityNodeInfo, id: String, depth: Int = 0): AccessibilityNodeInfo? {
-        if (depth > 40) return null
-        if (node.viewIdResourceName == id && isShown(node)) return node
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            findIn(child, id, depth + 1)?.let { return it }
+    private fun walk(n: AccessibilityNodeInfo, found: HashMap<String, AccessibilityNodeInfo>, depth: Int) {
+        if (depth > 40) return
+        val id = n.viewIdResourceName
+        if (id != null) {
+            if (id in SKIP) return
+            if (id in WANTED && id !in found && isShown(n)) found[id] = n
         }
-        return null
+        if (!n.isVisibleToUser) return // hidden branch: nothing inside can be on screen
+        for (i in 0 until n.childCount) {
+            val child = n.getChild(i) ?: continue
+            walk(child, found, depth + 1)
+            if (IMMERSIVE in found) return // full screen: nothing else matters
+        }
     }
+
+    private fun bounds(n: AccessibilityNodeInfo) = Rect().also(n::getBoundsInScreen)
 
     private fun isShown(n: AccessibilityNodeInfo): Boolean {
-        val r = Rect().also(n::getBoundsInScreen)
+        val r = bounds(n)
         return n.isVisibleToUser && r.width() > 0 && r.height() > 0
     }
 }
