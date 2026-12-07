@@ -69,9 +69,10 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
-                    primary = Color(0xFFFF5A3C), onPrimary = Color.White,
-                    background = Color(0xFF101012), surface = Color(0xFF101012),
-                    surfaceVariant = Color(0xFF1C1C20), surfaceContainerHigh = Color(0xFF1C1C20),
+                    primary = Color(0xFF9FF0FA), onPrimary = Color(0xFF041418),
+                    secondaryContainer = Color(0xFF223238), onSecondaryContainer = Color(0xFFDDF9FF),
+                    background = Color(0xFF050507), surface = Color(0xFF050507),
+                    surfaceVariant = Color(0xFF141418), surfaceContainerHigh = Color(0xFF1A1A20),
                 ),
             ) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -89,6 +90,11 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+/** Pastel glow gradient, matching the app icon's ring. */
+private val GlowBrush = androidx.compose.ui.graphics.Brush.linearGradient(
+    listOf(Color(0xFF9FF6FF), Color(0xFFB9F7D2), Color(0xFFE9FA8C), Color(0xFFF7D7A0), Color(0xFFA9B8FF)),
+)
+
 @Composable
 private fun Screen(tick: Int) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -97,7 +103,11 @@ private fun Screen(tick: Int) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(if (tab == 0) "Toggles" else "Plus Key", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(
+                if (tab == 0) "Toggles" else "Plus Key",
+                style = MaterialTheme.typography.headlineMedium.copy(brush = GlowBrush),
+                fontWeight = FontWeight.Bold,
+            )
             SetupCard(tick)
             if (tab == 0) {
                 TogglesScreen(tick)
