@@ -209,9 +209,10 @@ fun AlarmChargeCard() {
                     alarm = com.pluskey.toggles.AlarmCharge.nextAlarm(ctx)
                 }
             }
+            val next = alarm
             Text(
-                if (alarm == null) "No alarm set in your clock app."
-                else "Next alarm ${fmt.format(java.util.Date(alarm))} → 100% from ${fmt.format(java.util.Date(alarm - cfg.alarmChargeMinutes * 60_000L))}",
+                if (next == null) "No alarm set in your clock app."
+                else "Next alarm ${fmt.format(java.util.Date(next))} → 100% from ${fmt.format(java.util.Date(next - cfg.alarmChargeMinutes * 60_000L))}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
             )
         }
