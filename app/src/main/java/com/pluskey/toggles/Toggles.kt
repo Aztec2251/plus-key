@@ -70,7 +70,23 @@ object Toggles {
     /** Next option after the current one (wraps around). */
     fun nextValue(t: Toggle): String = t.values[(t.values.indexOf(valueOf(t)) + 1) % t.values.size]
 
+    /** In-app switches, used by "@app <name> on|off|status" commands (no Shizuku needed). */
+    fun flag(name: String) = prefs.getBoolean("flag_$name", false)
+
+    private fun appCommand(cmd: String): Result? {
+        val p = cmd.trim().split(Regex("\\s+"))
+        if (p.firstOrNull() != "@app" || p.size < 3) return null
+        val key = "flag_" + p[1]
+        return when (p[2]) {
+            "on" -> { prefs.edit().putBoolean(key, true).apply(); Result(true, "on") }
+            "off" -> { prefs.edit().putBoolean(key, false).apply(); Result(true, "off") }
+            "status" -> Result(true, if (prefs.getBoolean(key, false)) "on" else "off")
+            else -> Result(false, "Use @app ${p[1]} on|off|status")
+        }
+    }
+
     suspend fun exec(cmd: String): Result {
+        appCommand(cmd)?.let { return it }
         if (!ShizukuBridge.awaitReady()) return Result(false, "Shizuku isn't connected")
         val wrapped = if (cmd.trimStart().startsWith("@")) cmd.trim() else "( $cmd\n) 2>&1; echo \"__pk_exit=$?\""
         val raw = ShizukuBridge.exec(wrapped) ?: return Result(false, "Shizuku call failed")
@@ -166,6 +182,11 @@ object Toggles {
             values = listOf("80", "85", "90", "95", "100"),
             onCmd = "settings put system regular_charge_protection_open_power_level {value}",
             statusCmd = "settings get system regular_charge_protection_open_power_level",
+        ),
+        Toggle(
+            title = "Lock screen music full screen", icon = TileIcon.MUSIC,
+            onCmd = "@app lockmedia on", offCmd = "@app lockmedia off",
+            statusCmd = "@app lockmedia status", onMatch = "on",
         ),
         Toggle(
             title = "Hotspot", icon = TileIcon.HOTSPOT,

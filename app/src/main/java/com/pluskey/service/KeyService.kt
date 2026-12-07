@@ -36,6 +36,10 @@ import kotlinx.coroutines.launch
 class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var lockMedia: LockMedia
+    private val screenOn = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: Intent) = lockMedia.onScreenOn()
+    }
     private lateinit var engine: KeyEngine
     private lateinit var media: Media
     private lateinit var audio: AudioManager
@@ -76,6 +80,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         media = Media(this, this)
         KeyHub.engine = engine
         ShizukuBridge.refresh()
+        lockMedia = LockMedia(this, scope)
+        registerReceiver(screenOn, android.content.IntentFilter(Intent.ACTION_SCREEN_ON))
 
         val imes = getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
         ignoredPkgs = (imes + "com.android.systemui" + packageName).toSet()
@@ -99,6 +105,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         instance = null
         KeyHub.engine = null
         runCatching { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
+        runCatching { unregisterReceiver(screenOn) }
         scope.cancel()
         super.onDestroy()
     }
@@ -198,6 +205,11 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         mediaJob?.cancel()
         mediaJob = scope.launch { media.block() }
     }
+
+    fun tap(x: Float, y: Float) = gesture(Path().apply { moveTo(x, y) }, 50)
+
+    fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, ms: Long) =
+        gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, ms)
 
     private fun gesture(path: Path, duration: Long) {
         val stroke = GestureDescription.StrokeDescription(path, 0, duration)
