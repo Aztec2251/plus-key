@@ -57,12 +57,24 @@
         <activity
             android:name=".ui.MainActivity"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:launchMode="singleTask" />
+
+        <!-- Home-screen entry. A new name (instead of MainActivity itself) so launchers that
+             cache icons per entry, like the OnePlus launcher, load the current icon. -->
+        <activity-alias
+            android:name=".Home"
+            android:exported="true"
+            android:label="PlusKey"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:targetActivity=".ui.MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-        </activity>
+        </activity-alias>
 
         <activity
             android:name=".ui.ChoiceActivity"
