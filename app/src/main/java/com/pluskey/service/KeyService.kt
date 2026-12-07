@@ -110,13 +110,32 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         KeyHub.engine = null
         runCatching { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
         runCatching { unregisterReceiver(screenOn) }
+        windowCheck.removeCallbacksAndMessages(null)
         scope.cancel()
         super.onDestroy()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
-        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
-        val pkg = event.packageName?.toString() ?: return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> event.packageName?.toString()?.let(::setForeground)
+            // An app can close without the screen behind it announcing itself (e.g. after a
+            // force stop), so re-check which app window is actually on top, once things settle.
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                windowCheck.removeCallbacks(checkTopWindow)
+                windowCheck.postDelayed(checkTopWindow, 150)
+            }
+        }
+    }
+
+    private val windowCheck = android.os.Handler(android.os.Looper.getMainLooper())
+    private val checkTopWindow = Runnable {
+        val top = runCatching {
+            windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }?.root?.packageName?.toString()
+        }.getOrNull()
+        if (top != null) setForeground(top)
+    }
+
+    private fun setForeground(pkg: String) {
         if (pkg in ignoredPkgs || pkg == foreground) return
         val old = foreground
         foreground = pkg
