@@ -21,8 +21,9 @@ Each row can be changed from a dropdown. Multi-press window and hold time can be
 ## Pages
 - **Toggles**: shell-command switches, option cyclers (e.g. charge limit) and one-tap buttons, each with an optional Quick Settings tile. Switches can have a separate icon for when they're off.
 - **Flows**: Automate-style automations. Each one has triggers (*When*), optional checks (*Only if*) and blocks (*Do*). Blocks come in 14 categories, and If, Repeat, Wait until and parallel branches can be nested. Text fields accept `{variables}`. Run a flow by hand, from the Plus Key (*Run a flow*), or from a toggle with `@flow Name`.
-- **Plus Key**: presets for the Plus Key, plus per-app rules and other buttons.
-- **Settings**: vibration (feel, strength, when to vibrate), music app, the button tester and screen capture.
+  Flows can have folders, their own Quick Settings tile or home-screen shortcut, and a history of recent runs. Each block has a **Test this block** button.
+- **Plus Key**: single, double, triple, hold and press-then-hold. Rules can apply only in one app and/or only with the screen off, on the lock screen or unlocked. Includes a quick menu popup.
+- **Settings**: vibration (feel, strength, when to vibrate), music app, lock-screen player apps, backup and restore, the button tester and screen capture.
 
 ## Rebuild
 `./gradlew assembleRelease` (needs Android SDK 36, JDK 17+). Tests: `./gradlew testReleaseUnitTest`. Output: `app/build/outputs/apk/release/app-release.apk`.

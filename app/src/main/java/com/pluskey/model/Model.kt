@@ -23,7 +23,8 @@ enum class Gesture(val label: String, val clicks: Int) {
     SINGLE("Single press", 1),
     DOUBLE("Double press", 2),
     TRIPLE("Triple press", 3),
-    HOLD("Hold", 0);
+    HOLD("Hold", 0),
+    PRESS_HOLD("Press then hold", 2);
 
     companion object {
         fun forClicks(n: Int) = when (n) { 1 -> SINGLE; 2 -> DOUBLE; else -> TRIPLE }
@@ -54,6 +55,7 @@ enum class ActionType(val label: String) {
     SHELL("Shell command (Shizuku)"),
     TOGGLE("Flip a toggle"),
     RUN_FLOW("Run a flow"),
+    QUICK_MENU("Quick menu"),
 }
 
 enum class TileIcon(@DrawableRes val res: Int, val label: String) {
@@ -144,6 +146,8 @@ data class Toggle(
     val statusBar: Boolean = false,
     /** Switches only: icon shown while off. null = same icon both ways. */
     val offIcon: TileIcon? = null,
+    /** Vibration for this toggle's tile; null = the default from Settings. */
+    val haptic: HapticStyle? = null,
 ) {
     fun iconFor(on: Boolean) = if (!on && offIcon != null && !isCycle && !oneShot) offIcon else icon
     val isCycle get() = values.isNotEmpty()
@@ -168,6 +172,8 @@ data class Binding(
     val gesture: Gesture,
     /** null = everywhere; otherwise only while this app is in the foreground (wins over "everywhere"). */
     val appPkg: String? = null,
+    /** null = any time; else only when the screen is "off", "locked" or "unlocked". */
+    val state: String? = null,
     val action: Action,
 )
 
@@ -186,6 +192,10 @@ data class Config(
     val resumeDelayMs: Int = 500,
     val haptics: Haptics = Haptics(),
     val flows: List<Flow> = emptyList(),
+    /** Actions offered by the Plus Key quick menu. */
+    val quickMenu: List<Action> = emptyList(),
+    /** Lock-screen full-screen player only for these apps (empty = any player). */
+    val lockMediaApps: List<String> = emptyList(),
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }

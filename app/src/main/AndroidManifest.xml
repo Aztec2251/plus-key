@@ -64,6 +64,22 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.ChoiceActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:launchMode="singleInstance"
+            android:theme="@style/Translucent" />
+
+        <activity
+            android:name=".ui.RunFlowActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:theme="@style/Translucent" />
+
         <service
             android:name=".service.KeyService"
             android:exported="true"

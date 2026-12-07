@@ -18,14 +18,14 @@ object Haptics {
     private fun vibrator(ctx: Context): Vibrator = ctx.getSystemService(VibratorManager::class.java).defaultVibrator
 
     /** Feedback for an event, if that event's switch is on. */
-    fun event(ctx: Context, e: Event) {
+    fun event(ctx: Context, e: Event, style: HapticStyle? = null) {
         val c = Store.current
         val wanted = when (e) {
             Event.KEY -> c.vibrate
             Event.TILE -> c.haptics.onTile
             Event.FLOW -> c.haptics.onFlow
         }
-        if (wanted) play(ctx)
+        if (wanted) play(ctx, style ?: c.haptics.style)
     }
 
     /** Plays the configured feedback, or the given overrides (used by Test and the Vibrate block). */

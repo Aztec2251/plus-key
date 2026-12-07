@@ -98,3 +98,80 @@ fun PercentSlider(label: String, value: Int, range: IntRange, unit: String, onSe
         Slider(v, { v = it }, valueRange = range.first.toFloat()..range.last.toFloat(), onValueChangeFinished = { onSet(v.toInt()) })
     }
 }
+
+@Composable
+fun BackupCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var status by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var pendingImport by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val export = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        status = runCatching {
+            ctx.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Store.export().toByteArray()) }
+            "Backup saved"
+        }.getOrElse { "Couldn't save: ${it.message}" }
+    }
+    val import = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        pendingImport = runCatching { ctx.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }.getOrNull()
+        if (pendingImport == null) status = "Couldn't read that file"
+    }
+
+    IconSection(R.drawable.ic_t_cloud, "Backup") {
+        Text("Saves all toggles, flows, Plus Key rules and settings to one file.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.material3.Button({
+                val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                export.launch("pluskey-backup-$day.json")
+            }, Modifier.weight(1f)) { Text("Back up") }
+            OutlinedButton({ import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, Modifier.weight(1f)) { Text("Restore") }
+        }
+        status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+    }
+
+    pendingImport?.let { text ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("Restore this backup?") },
+            text = { Text("It replaces all your current toggles, flows, Plus Key rules and settings.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton({
+                    pendingImport = null
+                    status = if (Store.import(text)) {
+                        com.pluskey.toggles.Toggles.syncTiles(ctx)
+                        com.pluskey.toggles.StatusIcon.refreshAll(ctx)
+                        "Restored"
+                    } else "That file isn't a PlusKey backup"
+                }) { Text("Restore") }
+            },
+            dismissButton = { androidx.compose.material3.TextButton({ pendingImport = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+@Composable
+fun LockMediaCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cfg by Store.config.collectAsState()
+    var picking by remember { androidx.compose.runtime.mutableStateOf(false) }
+    IconSection(R.drawable.ic_t_music, "Lock screen music") {
+        Text("Which players get the full-screen lock-screen view (the \"Lock screen music full screen\" toggle). None chosen = every player.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        cfg.lockMediaApps.forEach { pkg ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Apps.label(ctx, pkg), Modifier.weight(1f))
+                androidx.compose.material3.TextButton({ Store.update { c -> c.copy(lockMediaApps = c.lockMediaApps - pkg) } }) { Text("Remove") }
+            }
+        }
+        OutlinedButton({ picking = true }, Modifier.fillMaxWidth()) { Text(if (cfg.lockMediaApps.isEmpty()) "Only for certain apps…" else "Add app") }
+    }
+    if (picking) AppPickerDialog("Player app", onPick = { pkg ->
+        picking = false
+        if (pkg != null) Store.update { c -> c.copy(lockMediaApps = (c.lockMediaApps + pkg).distinct()) }
+    }, onDismiss = { picking = false })
+}

@@ -112,10 +112,13 @@ private fun Screen(tick: Int) {
                 2 -> {
                     PlusKeyCard()
                     RulesCard()
+                    QuickMenuCard()
                 }
                 else -> {
                     HapticsCard()
                     MusicCard()
+                    LockMediaCard()
+                    BackupCard()
                     ButtonTesterCard()
                     ScreenCaptureCard()
                 }
@@ -213,7 +216,7 @@ private fun PlusKeyCard() {
             OutlinedButton({ recording = true }, Modifier.fillMaxWidth()) { Text("Detect it instead") }
         } else {
             Gesture.entries.filter { it != Gesture.TRIPLE || key.tripleEnabled }.forEach { g ->
-                val current = cfg.bindings.firstOrNull { it.keyId == key.id && it.gesture == g && it.appPkg == null }?.action ?: Action()
+                val current = cfg.bindings.firstOrNull { it.keyId == key.id && it.gesture == g && it.appPkg == null && it.state == null }?.action ?: Action()
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(g.label, Modifier.width(110.dp), style = MaterialTheme.typography.bodyMedium)
                     ActionChooser(current, Modifier.weight(1f)) { Store.setGlobal(key.id, g, it) }
@@ -223,7 +226,7 @@ private fun PlusKeyCard() {
             Row {
                 TextButton({ recording = true }) { Text("Re-detect") }
                 Spacer(Modifier.weight(1f))
-                TextButton({ Store.update { c -> c.copy(bindings = c.bindings.filterNot { it.keyId == key.id && it.appPkg == null } +
+                TextButton({ Store.update { c -> c.copy(bindings = c.bindings.filterNot { it.keyId == key.id && it.appPkg == null && it.state == null } +
                     plusDefaults.map { (g, a) -> Binding(keyId = key.id, gesture = g, action = a) }) } }) { Text("Reset defaults") }
             }
         }
@@ -253,6 +256,28 @@ private fun usePlusKey(scan: Int, keyCode: Int) {
     }
 }
 
+private val stateLabels = linkedMapOf("off" to "Screen off", "locked" to "Lock screen", "unlocked" to "Unlocked")
+
+@Composable
+private fun QuickMenuCard() {
+    val cfg by Store.config.collectAsState()
+    Section("Quick menu") {
+        Text("Set a press to \"Quick menu\" and it pops up these choices. Add up to 8.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        cfg.quickMenu.forEachIndexed { i, a ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                ActionChooser(a, Modifier.weight(1f)) { na ->
+                    Store.update { c -> c.copy(quickMenu = c.quickMenu.toMutableList().also { it[i] = na }) }
+                }
+                TextButton({ Store.update { c -> c.copy(quickMenu = c.quickMenu.toMutableList().also { it.removeAt(i) }) } }) { Text("Remove") }
+            }
+        }
+        if (cfg.quickMenu.size < 8) OutlinedButton({
+            Store.update { c -> c.copy(quickMenu = c.quickMenu + Action(ActionType.FLASHLIGHT)) }
+        }, Modifier.fillMaxWidth()) { Text("Add choice") }
+    }
+}
+
 @Composable
 private fun KeyTiming(key: KeyConfig) {
     SwitchRow("Triple press (off = faster double press)", key.tripleEnabled) { v ->
@@ -276,10 +301,10 @@ private fun RulesCard() {
     var expandedKey by remember { mutableStateOf<String?>(null) }
 
     // Everything except the Plus Key's "everywhere" presets (those live in the card above).
-    val rules = cfg.bindings.filterNot { it.keyId == cfg.plusKeyId && it.appPkg == null }
+    val rules = cfg.bindings.filterNot { it.keyId == cfg.plusKeyId && it.appPkg == null && it.state == null }
 
     Section("App rules & other buttons") {
-        Text("Per-app rules win over the everywhere setting while that app is open.",
+        Text("Rules for an app or a screen state (screen off, lock screen, unlocked) win over the everywhere setting.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         rules.forEach { b ->
             val key = cfg.key(b.keyId) ?: return@forEach
@@ -287,7 +312,8 @@ private fun RulesCard() {
                 Column(Modifier.weight(1f)) {
                     Text("${key.label} · ${b.gesture.label}", style = MaterialTheme.typography.bodyMedium)
                     Text(
-                        (b.appPkg?.let { "In " + Apps.label(ctx, it) } ?: "Everywhere") + " → " + describe(ctx, b.action),
+                        (b.appPkg?.let { "In " + Apps.label(ctx, it) } ?: "Everywhere") +
+                            (b.state?.let { " · " + stateLabels[it]?.lowercase() } ?: "") + " → " + describe(ctx, b.action),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -321,6 +347,7 @@ private fun RuleDialog(onDismiss: () -> Unit) {
     var keyId by remember { mutableStateOf(cfg.plusKeyId ?: cfg.keys.firstOrNull()?.id) }
     var gesture by remember { mutableStateOf(Gesture.SINGLE) }
     var app by remember { mutableStateOf<String?>(null) }
+    var state by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf(Action(ActionType.PLAY_PAUSE)) }
     var recording by remember { mutableStateOf(false) }
     var pickingApp by remember { mutableStateOf(false) }
@@ -344,6 +371,10 @@ private fun RuleDialog(onDismiss: () -> Unit) {
                 OutlinedButton({ pickingApp = true }, Modifier.fillMaxWidth()) {
                     Text(app?.let { "In " + Apps.label(ctx, it) } ?: "Everywhere")
                 }
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilterChip(state == null, { state = null }, { Text("Any time") })
+                    stateLabels.forEach { (k, label) -> FilterChip(state == k, { state = k }, { Text(label) }) }
+                }
                 Text("Do", style = MaterialTheme.typography.labelLarge)
                 ActionChooser(action, Modifier.fillMaxWidth()) { action = it }
             }
@@ -352,8 +383,8 @@ private fun RuleDialog(onDismiss: () -> Unit) {
             TextButton({
                 val k = keyId ?: return@TextButton
                 Store.update { c ->
-                    c.copy(bindings = c.bindings.filterNot { it.keyId == k && it.gesture == gesture && it.appPkg == app } +
-                        Binding(keyId = k, gesture = gesture, appPkg = app, action = action))
+                    c.copy(bindings = c.bindings.filterNot { it.keyId == k && it.gesture == gesture && it.appPkg == app && it.state == state } +
+                        Binding(keyId = k, gesture = gesture, appPkg = app, state = state, action = action))
                 }
                 onDismiss()
             }, enabled = keyId != null) { Text("Save") }

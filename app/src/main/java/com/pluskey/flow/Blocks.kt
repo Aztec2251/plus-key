@@ -87,7 +87,7 @@ data class Param(
 )
 
 /** How a block holds other blocks. */
-enum class Holds { NONE, IF, LOOP, WHILE, WAIT, BRANCHES }
+enum class Holds { NONE, IF, LOOP, WHILE, WAIT, BRANCHES, ASK }
 
 class BlockDef(
     val id: String,
@@ -407,6 +407,23 @@ object Blocks {
             val parts = sms.divideMessage(s(b, "text"))
             sms.sendMultipartTextMessage(s(b, "to").trim(), null, parts, null, null)
         }
+        act("a_read_notif", "Read a notification", Cat.MESSAGING, app("From app (optional)"),
+            text("pattern", "Find (regular expression, optional)", hint = "e.g. \\b\\d{6}\\b for a 6-digit code"),
+            desc = "Newest matching notification into {notif_app}, {notif_title}, {notif_text}; a pattern match goes to {found}.") { b ->
+            val l = MediaListener.instance ?: throw Fail("turn on media access")
+            val pkg = raw(b, "app")
+            val n = l.activeNotifications.filter { pkg.isBlank() || it.packageName == pkg }.maxByOrNull { it.postTime }
+            val x = n?.notification?.extras
+            vars["notif_app"] = n?.packageName ?: ""
+            vars["notif_title"] = x?.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
+            vars["notif_text"] = (x?.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x?.getCharSequence(Notification.EXTRA_TEXT))?.toString() ?: ""
+            val pat = s(b, "pattern")
+            if (pat.isNotBlank()) {
+                val re = runCatching { Regex(pat) }.getOrElse { throw Fail("bad pattern") }
+                val m = re.find(vars["notif_title"] + "\n" + vars["notif_text"])
+                vars["found"] = m?.let { it.groupValues.getOrNull(1)?.takeIf { g -> g.isNotEmpty() } ?: it.value } ?: ""
+            }
+        }
         act("a_dismiss", "Clear notifications", Cat.MESSAGING, app("From app (empty = all)")) { b ->
             val l = MediaListener.instance ?: throw Fail("turn on media access")
             val pkg = raw(b, "app")
@@ -461,6 +478,19 @@ object Blocks {
 
         // =========================== GENERAL ===========================
         trig("t_boot", "Phone started", Cat.GENERAL, desc = "After a reboot.")
+        trig("t_key", "Plus Key pressed", Cat.GENERAL,
+            choice("gesture", "Press", *com.pluskey.model.Gesture.entries.map { it.name to it.label }.toTypedArray()),
+            choice("state", "Only when", "any" to "Any time", "off" to "Screen off", "locked" to "Lock screen", "unlocked" to "Unlocked"),
+            desc = "Runs the flow on that press. If the press also has a rule on the Plus Key page, both happen.",
+            match = { b, d -> (b.p["gesture"] ?: "SINGLE") == d["gesture"] && (b.p["state"] ?: "any").let { it == "any" || it == d["state"] } })
+        act("f_ask", "Ask me", Cat.GENERAL, text("q", "Question", "Continue?"), text("yes", "First button", "Yes"), text("no", "Second button", "No"),
+            num("timeout", "Give up after (s)", "30"), holds = Holds.ASK,
+            desc = "Pops up a question with two buttons and runs the matching branch. {answer} gets the button text (empty if ignored).") { b ->
+            val yes = s(b, "yes"); val no = s(b, "no")
+            val pick = com.pluskey.ui.ChoiceActivity.ask(ctx, s(b, "q"), listOf(yes, no), (d(b, "timeout") * 1000).toLong().coerceAtLeast(3000))
+            vars["answer"] = when (pick) { 0 -> yes; 1 -> no; else -> "" }
+            when (pick) { 0 -> steps(b.then); 1 -> steps(b.otherwise) }
+        }
         act("a_shell", "Run shell command", Cat.GENERAL, code("cmd", "Command"), saveTo("output"),
             desc = "Runs through Shizuku as the shell user. Output goes to the variable, success to {ok}.") { b ->
             val r = sh(s(b, "cmd"))
@@ -569,6 +599,11 @@ object Blocks {
             val a = minutesOf(raw(b, "from")) ?: 0; val z = minutesOf(raw(b, "to")) ?: 0
             if (a <= z) now in a until z else now >= a || now < z
         }
+        cond("c_alarm", "Alarm coming up", Cat.TIME, num("hours", "Within (hours)", "2"),
+            desc = "Your next alarm (from the clock app) rings within this time. {next_alarm} holds its time.") { b ->
+            val next = ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.triggerTime ?: return@cond false
+            next - System.currentTimeMillis() in 0..(d(b, "hours") * 3_600_000).toLong()
+        }
         cond("c_day", "Day of the week", Cat.TIME, Param("days", "Days", PT.DAYS, "12345")) { b -> raw(b, "days").contains(todayDigit()) }
         act("a_format_time", "Get date / time", Cat.TIME, text("pattern", "Format", "EEE d MMM, HH:mm", "e.g. HH:mm, yyyy-MM-dd, EEEE"), saveTo("now")) { b ->
             set(s(b, "var"), runCatching { SimpleDateFormat(s(b, "pattern"), Locale.getDefault()).format(Date()) }.getOrElse { throw Fail("bad format") })
@@ -590,6 +625,21 @@ object Blocks {
         }
 
         // =========================== CONTENT ===========================
+        act("a_read_screen", "Read text on screen", Cat.CONTENT,
+            text("pattern", "Find (regular expression)", "\\b\\d{4,8}\\b", "Default finds a 4–8 digit code. Use ( ) to keep just part of it."),
+            saveTo("found"), desc = "Searches everything visible on screen and saves the first match.") { b ->
+            val re = runCatching { Regex(s(b, "pattern")) }.getOrElse { throw Fail("bad pattern") }
+            val texts = mutableListOf<String>()
+            fun walk(n: AccessibilityNodeInfo, depth: Int) {
+                if (depth > 60) return
+                if (n.isVisibleToUser) { n.text?.let { texts += it.toString() }; n.contentDescription?.let { texts += it.toString() } }
+                for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it, depth + 1) }
+            }
+            svc.windows.forEach { w -> w.root?.let { walk(it, 0) } }
+            val m = texts.firstNotNullOfOrNull { re.find(it) }
+            set(s(b, "var"), m?.let { it.groupValues.getOrNull(1)?.takeIf { g -> g.isNotEmpty() } ?: it.value } ?: "")
+            vars["found_any"] = if (m != null) "yes" else "no"
+        }
         cond("c_text_on_screen", "Text on screen", Cat.CONTENT, text("text", "Text")) { b -> findText(s(b, "text")) != null }
         act("a_clipboard", "Copy to clipboard", Cat.CONTENT, text("text", "Text")) { b ->
             ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PlusKey", s(b, "text")))

@@ -50,6 +50,9 @@ fun FlowsScreen() {
     val running by FlowEngine.running.collectAsState()
     var editing by remember { mutableStateOf<Flow?>(null) }
     var addMenu by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var reorder by remember { mutableStateOf(false) }
+    var closed by remember { mutableStateOf(setOf<String>()) }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Automations built from blocks: when something happens, check conditions, then do things. Tap one to edit it.",
@@ -66,7 +69,30 @@ fun FlowsScreen() {
             }
         }
 
-        cfg.flows.forEach { f -> FlowCard(f, f.id in running) { editing = f } }
+        if (cfg.flows.size > 4 || reorder) Row(verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
+                placeholder = { Text("Search flows") })
+            TextButton({ reorder = !reorder; query = "" }) { Text(if (reorder) "Done" else "Reorder") }
+        }
+
+        val shown = cfg.flows.filter { query.isBlank() || it.name.contains(query.trim(), ignoreCase = true) || it.folder.contains(query.trim(), ignoreCase = true) }
+        // Flows without a folder first, then one collapsible group per folder.
+        shown.groupBy { it.folder.trim() }.toSortedMap().forEach { (folder, list) ->
+            if (folder.isNotEmpty()) Row(
+                Modifier.fillMaxWidth().clickable { closed = if (folder in closed) closed - folder else closed + folder }.padding(top = 6.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(folder, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary)
+                Text("${list.size}  " + if (folder in closed) "▾" else "▴", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (folder !in closed || query.isNotBlank()) list.forEach { f ->
+                if (reorder) ReorderRow(f.name, first = f == cfg.flows.first(), last = f == cfg.flows.last()) { by ->
+                    Store.update { c -> c.copy(flows = c.flows.moved(f, by)) }
+                } else FlowCard(f, f.id in running) { editing = f }
+            }
+        }
+        if (shown.isEmpty() && query.isNotBlank()) Text("No flows match.", style = MaterialTheme.typography.bodySmall)
 
         Box {
             Button({ addMenu = true }, Modifier.fillMaxWidth()) { Text("New flow") }
@@ -167,6 +193,28 @@ object FlowTemplates {
                     b("a_saver", "state" to "on"),
                     b("a_notify", "title" to "Battery at {battery}%", "text" to "Battery saver is on.", "silent" to "1"),
                 ))
+        },
+        "Smart charge limit" to {
+            Flow(name = "Smart charge limit", folder = "Battery",
+                triggers = listOf(b("t_charger", "state" to "connected"), b("t_interval", "minutes" to "30")),
+                conditions = listOf(b("c_charging")), steps = listOf(
+                    b("f_if", cond = listOf(b("c_alarm", "hours" to "2")),
+                        then = listOf(b("a_setting", "ns" to "system", "key" to "regular_charge_protection_open_power_level", "value" to "100")),
+                        otherwise = listOf(b("a_setting", "ns" to "system", "key" to "regular_charge_protection_open_power_level", "value" to "80"))),
+                ))
+        },
+        "Copy verification codes" to {
+            Flow(name = "Copy codes", triggers = listOf(b("t_notification", "text" to "code")), steps = listOf(
+                b("a_read_notif", "app" to "", "pattern" to "\\b(\\d{4,8})\\b"),
+                b("f_if", cond = listOf(b("c_var", "a" to "{found}", "op" to "empty", "not" to "1")), then = listOf(
+                    b("a_clipboard", "text" to "{found}"), b("a_toast", "text" to "Copied code {found}"),
+                )),
+            ))
+        },
+        "Now playing on headphones" to {
+            Flow(name = "Now playing", triggers = listOf(b("t_media", "state" to "playing")), conditions = listOf(b("c_headphones")), steps = listOf(
+                b("f_wait", "sec" to "1"), b("a_toast", "text" to "{song} · {artist}"),
+            ))
         },
         "Shake: flashlight" to {
             Flow(name = "Shake for light", triggers = listOf(b("t_shake", "sensitivity" to "medium")),

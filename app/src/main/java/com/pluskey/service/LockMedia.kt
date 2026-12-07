@@ -70,8 +70,20 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
 
     fun onScreenOn() {
         if (!Toggles.flag(FLAG)) return
+        if (!playerAllowed()) return
         job?.cancel()
         job = scope.launch { runCatching { run() } }
+    }
+
+    /** If only some apps are chosen in Settings, the most recent media player must be one of them. */
+    private fun playerAllowed(): Boolean {
+        val apps = com.pluskey.model.Store.current.lockMediaApps
+        if (apps.isEmpty()) return true
+        val top = runCatching {
+            svc.getSystemService(android.media.session.MediaSessionManager::class.java)
+                .getActiveSessions(android.content.ComponentName(svc, MediaListener::class.java)).firstOrNull()?.packageName
+        }.getOrNull() ?: return false
+        return top in apps
     }
 
     /** Only needs to be locked: a paused player showing on the lock screen counts too. */

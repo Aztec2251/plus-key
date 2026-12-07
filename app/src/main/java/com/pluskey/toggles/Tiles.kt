@@ -14,18 +14,34 @@ abstract class ToggleTile(private val slot: Int) : TileService() {
     private var busy = false
 
     private fun toggle() = Store.current.toggles.firstOrNull { it.tileSlot == slot }
+    private fun flow() = Store.current.flows.firstOrNull { it.tileSlot == slot }
+    private var watching: kotlinx.coroutines.Job? = null
 
     override fun onStartListening() {
         render()
+        // Flow tiles light up while the flow runs.
+        if (flow() != null) watching = scope.launch { com.pluskey.flow.FlowEngine.running.collect { render() } }
         val t = toggle() ?: return
         if (t.checkable || (t.isCycle && t.statusCmd.isNotBlank())) scope.launch { Toggles.refresh(t); render() }
     }
 
+    override fun onStopListening() {
+        watching?.cancel()
+        watching = null
+    }
+
     override fun onClick() {
+        flow()?.let { f ->
+            com.pluskey.service.Haptics.event(this, com.pluskey.service.Haptics.Event.TILE, f.haptic)
+            val fe = com.pluskey.flow.FlowEngine
+            if (f.id in fe.running.value) fe.stop(f.id) else fe.start(f, mapOf("trigger" to "Tile"), manual = true)
+            render()
+            return
+        }
         val t = toggle() ?: return
         if (busy) return
         busy = true
-        com.pluskey.service.Haptics.event(this, com.pluskey.service.Haptics.Event.TILE)
+        com.pluskey.service.Haptics.event(this, com.pluskey.service.Haptics.Event.TILE, t.haptic)
         // Show the new state right away; the real result corrects it if the command fails.
         if (t.isCycle) qsTile?.apply { subtitle = Toggles.nextValue(t) + t.suffix; updateTile() }
         else if (!t.oneShot) qsTile?.apply { state = if (Toggles.isOn(t)) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE; updateTile() }
@@ -39,7 +55,14 @@ abstract class ToggleTile(private val slot: Int) : TileService() {
     private fun render() {
         val tile = qsTile ?: return
         val t = toggle()
-        if (t == null) {
+        val f = flow()
+        if (t == null && f != null) {
+            tile.label = f.name
+            tile.icon = Icon.createWithResource(this, com.pluskey.R.drawable.ic_t_flow)
+            val run = f.id in com.pluskey.flow.FlowEngine.running.value
+            tile.state = if (run) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+            tile.subtitle = if (run) "Running" else "Flow"
+        } else if (t == null) {
             tile.label = "PlusKey"
             tile.state = Tile.STATE_UNAVAILABLE
         } else {

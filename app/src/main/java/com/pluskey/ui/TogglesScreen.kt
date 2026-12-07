@@ -63,6 +63,8 @@ fun TogglesScreen(tick: Int) {
     val cfg by Store.config.collectAsState()
     var editing by remember { mutableStateOf<Toggle?>(null) }
     var addMenu by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var reorder by remember { mutableStateOf(false) }
 
     // Re-read real states whenever the app comes back to the front.
     LaunchedEffect(tick) { Store.current.toggles.forEach { Toggles.refresh(it) } }
@@ -71,7 +73,18 @@ fun TogglesScreen(tick: Int) {
         Text("Shell-command switches, run through Shizuku. Tap one to edit it.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-        cfg.toggles.forEach { t -> ToggleRow(t) { editing = t } }
+        if (cfg.toggles.size > 4 || reorder) Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Search toggles") })
+            TextButton({ reorder = !reorder; query = "" }) { Text(if (reorder) "Done" else "Reorder") }
+        }
+
+        val shown = cfg.toggles.filter { query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) }
+        shown.forEach { t ->
+            if (reorder) ReorderRow(t.title, first = t == cfg.toggles.first(), last = t == cfg.toggles.last()) { by ->
+                Store.update { c -> c.copy(toggles = c.toggles.moved(t, by)) }
+            } else ToggleRow(t) { editing = t }
+        }
+        if (shown.isEmpty() && query.isNotBlank()) Text("No toggles match.", style = MaterialTheme.typography.bodySmall)
 
         Box {
             Button({ addMenu = true }, Modifier.fillMaxWidth()) { Text("New toggle") }
@@ -162,6 +175,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
     var onMatch by remember { mutableStateOf(initial.onMatch) }
     var icon by remember { mutableStateOf(initial.icon) }
     var offIcon by remember { mutableStateOf(initial.offIcon) }
+    var haptic by remember { mutableStateOf(initial.haptic) }
     var inQs by remember { mutableStateOf(initial.tileSlot >= 0) }
     var options by remember { mutableStateOf(initial.values.joinToString(", ")) }
     var suffix by remember { mutableStateOf(initial.suffix) }
@@ -222,6 +236,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                     Text("Show in Quick Settings", Modifier.weight(1f))
                     Switch(inQs, { inQs = it })
                 }
+                if (inQs) HapticChooser("Vibration when tapped", haptic) { haptic = it }
             }
         },
         confirmButton = {
@@ -235,7 +250,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                     Toast.makeText(ctx, "All ${Toggles.TILE_SLOTS} tile slots are in use", Toast.LENGTH_SHORT).show()
                 }
                 val vals = options.split(',').map { it.trim() }.filter { it.isNotEmpty() }
-                val t = if (vals.isNotEmpty()) initial.copy(
+                val t = (if (vals.isNotEmpty()) initial.copy(
                     title = title.trim(), onCmd = onCmd.trim(), offCmd = "", statusCmd = statusCmd.trim(), onMatch = "",
                     icon = icon, tileSlot = slot, values = vals, suffix = suffix.trim(), statusBar = statusBar, offIcon = null,
                 ) else initial.copy(
@@ -244,7 +259,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                     onMatch = if (offCmd.isBlank() || statusCmd.isBlank()) "" else onMatch.trim(),
                     icon = icon, tileSlot = slot, values = emptyList(), suffix = "",
                     offIcon = if (offCmd.isBlank()) null else offIcon,
-                )
+                )).copy(haptic = haptic)
                 Store.update { c ->
                     c.copy(toggles = if (c.toggles.any { it.id == t.id }) c.toggles.map { if (it.id == t.id) t else it } else c.toggles + t)
                 }
@@ -298,5 +313,39 @@ fun IconPicker(selected: TileIcon, onPick: (TileIcon) -> Unit) {
             }
         }
         Text("Selected: " + selected.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Moves [item] up (-1) or down (+1) in the list. */
+fun <T> List<T>.moved(item: T, by: Int): List<T> {
+    val i = indexOf(item); val j = i + by
+    if (i < 0 || j !in indices) return this
+    return toMutableList().also { val x = it.removeAt(i); it.add(j, x) }
+}
+
+@Composable
+fun ReorderRow(title: String, first: Boolean, last: Boolean, onMove: (Int) -> Unit) {
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+            TextButton({ onMove(-1) }, enabled = !first) { Text("▲") }
+            TextButton({ onMove(1) }, enabled = !last) { Text("▼") }
+        }
+    }
+}
+
+/** "Default" or one of the vibration styles. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HapticChooser(label: String, value: com.pluskey.model.HapticStyle?, onChange: (com.pluskey.model.HapticStyle?) -> Unit) {
+    val ctx = LocalContext.current
+    Column {
+        Text(label, style = MaterialTheme.typography.labelLarge)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(value == null, { onChange(null) }, { Text("Default") })
+            com.pluskey.model.HapticStyle.entries.forEach { h ->
+                FilterChip(value == h, { onChange(h); com.pluskey.service.Haptics.play(ctx, h) }, { Text(h.label) })
+            }
+        }
     }
 }

@@ -153,6 +153,12 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     override fun foregroundPkg() = foreground
 
+    override fun screenState(): String = when {
+        !getSystemService(android.os.PowerManager::class.java).isInteractive -> "off"
+        getSystemService(KeyguardManager::class.java).isKeyguardLocked -> "locked"
+        else -> "unlocked"
+    }
+
     /** True when the launcher (home screen) is the app in front. */
     fun homeShowing() = foreground == null || foreground in launcherPkgs
 
@@ -229,6 +235,14 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             ActionType.LOCK -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
             ActionType.SHELL -> if (a.text.isNotBlank()) ShizukuBridge.execAsync(a.text)
             ActionType.RUN_FLOW -> com.pluskey.flow.FlowEngine.startById(a.pkg, manual = false)
+            ActionType.QUICK_MENU -> scope.launch {
+                val items = cfg.quickMenu.filter { it.type != ActionType.QUICK_MENU }
+                if (items.isEmpty()) return@launch
+                val pick = com.pluskey.ui.ChoiceActivity.ask(this@KeyService, "Quick menu",
+                    items.map { com.pluskey.ui.describe(this@KeyService, it) }) ?: return@launch
+                kotlinx.coroutines.delay(150) // let the menu close first (gestures, back…)
+                run(items[pick])
+            }
             ActionType.TOGGLE -> cfg.toggles.firstOrNull { it.id == a.pkg }?.let { t -> scope.launch { Toggles.flip(this@KeyService, t) } }
         }
     }

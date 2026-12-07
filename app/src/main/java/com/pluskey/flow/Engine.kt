@@ -37,6 +37,9 @@ class StopFlow : CancellationException("stopped")
 /** A block that can't do its job; logged, and the flow carries on with the next block. */
 class Fail(msg: String) : Exception(msg)
 
+/** One past run of a flow, shown in its editor. */
+data class RunRecord(val at: Long, val trigger: String, val result: String, val lines: List<String>, val vars: Map<String, String>)
+
 /** Starts, tracks and stops flows, and keeps the activity log and saved variables. */
 object FlowEngine {
     lateinit var app: Context
@@ -72,7 +75,33 @@ object FlowEngine {
         _log.value = (listOf(line) + _log.value).take(100)
     }
 
-    fun clearLog() { _log.value = emptyList() }
+    fun clearLog() { _log.value = emptyList(); _runs.value = emptyMap() }
+
+    private val _runs = MutableStateFlow<Map<String, List<RunRecord>>>(emptyMap())
+    /** Last few runs per flow id, newest first. */
+    val runs: StateFlow<Map<String, List<RunRecord>>> get() = _runs
+
+    private fun record(f: Flow, r: Run, trigger: String, started: Long, result: String) {
+        val vars = r.vars.filterKeys { it != "trigger" }.mapValues { (_, v) -> if (v.length > 120) v.take(120) + "…" else v }
+        val rec = RunRecord(started, trigger, result, r.lines.toList(), vars)
+        _runs.value = _runs.value + (f.id to (listOf(rec) + (_runs.value[f.id] ?: emptyList())).take(5))
+    }
+
+    /**
+     * "Test" in the block editor: runs one block (with whatever it contains) on its own and
+     * describes what happened. Conditions report whether they pass.
+     */
+    suspend fun testBlock(b: Block, f: Flow): String {
+        val def = Blocks[b.type] ?: return "Unknown block"
+        val r = Run(f, mutableMapOf("trigger" to "Test"))
+        val head = when (def.kind) {
+            Kind.CONDITION -> if (r.test(listOf(b), any = false)) "✓ Passes" else "✗ Doesn't pass"
+            Kind.ACTION -> try { r.steps(listOf(b.copy(on = true))); "Done" } catch (_: StopFlow) { "Stopped" }
+            Kind.TRIGGER -> return "Triggers can't be tested on their own. Use Run on the flow."
+        }
+        val vars = r.vars.filterKeys { it != "trigger" }.entries.joinToString("\n") { (k, v) -> "{$k} = " + v.take(200) }
+        return listOf(head, r.lines.joinToString("\n"), vars).filter { it.isNotBlank() }.joinToString("\n\n")
+    }
 
     // ---------- saved variables ----------
 
@@ -124,25 +153,36 @@ object FlowEngine {
     }
 
     private fun publish() {
-        _running.value = jobs.filterValues { l -> l.any { it.isActive } }.keys.toSet()
+        val now = jobs.filterValues { l -> l.any { it.isActive } }.keys.toSet()
+        if (now == _running.value) return
+        val changed = (now - _running.value) + (_running.value - now)
+        _running.value = now
+        // Flow tiles show whether their flow is running.
+        Store.current.flows.filter { it.id in changed && it.tileSlot >= 0 }.forEach { Toggles.updateSlot(app, it.tileSlot) }
     }
 
     private suspend fun execute(f: Flow, data: Map<String, String>, checkConditions: Boolean) {
         val r = Run(f, data.toMutableMap())
         val started = System.currentTimeMillis()
+        val trigger = data["trigger"] ?: "Run"
         try {
             if (checkConditions && f.conditions.isNotEmpty() && !r.test(f.conditions, any = false)) {
                 log(f.name, "skipped (conditions not met)")
+                record(f, r, trigger, started, "Skipped: checks didn't pass")
                 return
             }
-            log(f.name, "started" + (data["trigger"]?.let { " · $it" } ?: ""))
-            if (checkConditions) Haptics.event(app, Haptics.Event.FLOW) // started by a trigger, not by hand
+            log(f.name, "started · $trigger")
+            if (checkConditions) Haptics.event(app, Haptics.Event.FLOW, f.haptic) // started by a trigger, not by hand
             r.steps(f.steps)
-            log(f.name, "finished in %.1f s".format((System.currentTimeMillis() - started) / 1000.0))
+            val msg = "finished in %.1f s".format((System.currentTimeMillis() - started) / 1000.0)
+            log(f.name, msg)
+            record(f, r, trigger, started, msg.replaceFirstChar { it.uppercase() })
         } catch (e: StopFlow) {
             log(f.name, "stopped by Stop block")
+            record(f, r, trigger, started, "Stopped by Stop block")
         } catch (e: CancellationException) {
             log(f.name, "cancelled")
+            record(f, r, trigger, started, "Cancelled")
             throw e
         }
     }
@@ -162,7 +202,13 @@ class Run(val flow: Flow, val vars: MutableMap<String, String>) {
     /** The accessibility service, needed for gestures, global actions and screen reading. */
     val svc: KeyService get() = KeyService.instance ?: throw Fail("turn on button access (accessibility) first")
 
-    fun log(msg: String) = FlowEngine.log(flow.name, msg)
+    /** What this run logged (errors, Log blocks), kept for its run record. */
+    val lines = mutableListOf<String>()
+
+    fun log(msg: String) {
+        lines += msg
+        FlowEngine.log(flow.name, msg)
+    }
 
     // ----- parameters -----
 
@@ -194,10 +240,32 @@ class Run(val flow: Flow, val vars: MutableMap<String, String>) {
                 (it.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / it.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)).toString()
             }
             "random" -> (0..99).random().toString()
+            "song", "artist", "album", "player", "playing" -> media(name)
+            "next_alarm" -> ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.let {
+                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(it.triggerTime))
+            } ?: ""
+            "alarm_in" -> ctx.getSystemService(android.app.AlarmManager::class.java).nextAlarmClock?.let {
+                ((it.triggerTime - System.currentTimeMillis()) / 60_000).toString()
+            } ?: ""
             "flow" -> flow.name
             else -> null
         }
     }
+
+    /** Now-playing info from the most recent media session. */
+    private fun media(what: String): String = runCatching {
+        val msm = ctx.getSystemService(android.media.session.MediaSessionManager::class.java)
+        val c = msm.getActiveSessions(android.content.ComponentName(ctx, com.pluskey.service.MediaListener::class.java))
+            .firstOrNull() ?: return ""
+        val md = c.metadata
+        when (what) {
+            "song" -> md?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
+            "artist" -> md?.getString(android.media.MediaMetadata.METADATA_KEY_ARTIST)
+            "album" -> md?.getString(android.media.MediaMetadata.METADATA_KEY_ALBUM)
+            "player" -> runCatching { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(c.packageName, 0)).toString() }.getOrNull() ?: c.packageName
+            else -> if (c.playbackState?.state == android.media.session.PlaybackState.STATE_PLAYING) "yes" else "no"
+        }
+    }.getOrNull() ?: ""
 
     fun set(name: String, v: String) { if (name.isNotBlank()) vars[name.trim()] = v }
 

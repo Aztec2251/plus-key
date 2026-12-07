@@ -136,20 +136,26 @@ object Toggles {
     fun tileComponent(ctx: Context, slot: Int) =
         ComponentName(ctx, "com.pluskey.toggles.Tile$slot")
 
+    private fun usedSlots() = Store.current.toggles.map { it.tileSlot }.toSet() + Store.current.flows.map { it.tileSlot }
+
     fun freeSlot(): Int {
-        val used = Store.current.toggles.map { it.tileSlot }.toSet()
+        val used = usedSlots()
         return (0 until TILE_SLOTS).firstOrNull { it !in used } ?: -1
     }
 
     /** Only assigned slots are enabled, so unused ones don't clutter the tile picker. */
     fun syncTiles(ctx: Context) {
-        val used = Store.current.toggles.map { it.tileSlot }.toSet()
+        val used = usedSlots()
         for (slot in 0 until TILE_SLOTS) {
             val state = if (slot in used) PackageManager.COMPONENT_ENABLED_STATE_ENABLED
             else PackageManager.COMPONENT_ENABLED_STATE_DISABLED
             ctx.packageManager.setComponentEnabledSetting(tileComponent(ctx, slot), state, PackageManager.DONT_KILL_APP)
             if (slot in used) runCatching { TileService.requestListeningState(ctx, tileComponent(ctx, slot)) }
         }
+    }
+
+    fun updateSlot(ctx: Context, slot: Int) {
+        if (slot >= 0) runCatching { TileService.requestListeningState(ctx, tileComponent(ctx, slot)) }
     }
 
     fun updateTile(ctx: Context, t: Toggle) {

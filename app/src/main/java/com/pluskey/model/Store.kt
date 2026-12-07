@@ -27,9 +27,19 @@ object Store {
         tmp.renameTo(file)
     }
 
+    /** Everything (toggles, flows, keys, settings) as JSON, for backups. */
+    fun export(): String = Json { encodeDefaults = true; prettyPrint = true }.encodeToString(Config.serializer(), current)
+
+    /** Replaces everything with a backup; false if the text isn't a PlusKey backup. */
+    fun import(text: String): Boolean {
+        val c = runCatching { json.decodeFromString(Config.serializer(), text) }.getOrNull() ?: return false
+        update { c }
+        return true
+    }
+
     /** Sets (or clears, with NONE) the "everywhere" binding for a key + gesture. */
     fun setGlobal(keyId: String, gesture: Gesture, action: Action) = update { c ->
-        val rest = c.bindings.filterNot { it.keyId == keyId && it.gesture == gesture && it.appPkg == null }
+        val rest = c.bindings.filterNot { it.keyId == keyId && it.gesture == gesture && it.appPkg == null && it.state == null }
         c.copy(bindings = if (action.type == ActionType.NONE) rest else rest + Binding(keyId = keyId, gesture = gesture, action = action))
     }
 

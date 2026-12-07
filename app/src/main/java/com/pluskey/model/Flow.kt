@@ -21,6 +21,12 @@ data class Flow(
     val conditions: List<Block> = emptyList(),
     val steps: List<Block> = emptyList(),
     val concurrency: Concurrency = Concurrency.RESTART,
+    /** Group name on the Flows page ("" = none). */
+    val folder: String = "",
+    /** Vibration when it starts; null = the default from Settings. */
+    val haptic: HapticStyle? = null,
+    /** Quick Settings slot 0..7 (shared with toggles), or -1. */
+    val tileSlot: Int = -1,
 )
 
 /**

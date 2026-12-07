@@ -45,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +83,7 @@ import com.pluskey.model.edit
 import com.pluskey.model.move
 import com.pluskey.model.remove
 import com.pluskey.model.replace
+import kotlinx.coroutines.launch
 
 /** Where a new block goes. */
 private data class Target(val parent: String?, val slot: Slot, val kind: Kind)
@@ -97,9 +99,21 @@ fun FlowEditor(initial: Flow, isNew: Boolean, onDismiss: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    var inQs by remember { mutableStateOf(initial.tileSlot >= 0) }
+
     fun save() {
-        val f = flow.copy(name = flow.name.trim().ifEmpty { "Flow" })
+        val slot = when {
+            !inQs -> -1
+            initial.tileSlot >= 0 -> initial.tileSlot
+            else -> com.pluskey.toggles.Toggles.freeSlot()
+        }
+        if (inQs && slot < 0) android.widget.Toast.makeText(ctx, "All Quick Settings slots are in use", android.widget.Toast.LENGTH_SHORT).show()
+        val f = flow.copy(name = flow.name.trim().ifEmpty { "Flow" }, folder = flow.folder.trim(), tileSlot = slot)
+        flow = f
         Store.update { c -> c.copy(flows = if (c.flows.any { it.id == f.id }) c.flows.map { if (it.id == f.id) f else it } else c.flows + f) }
+        com.pluskey.toggles.Toggles.syncTiles(ctx)
+        com.pluskey.toggles.Toggles.updateSlot(ctx, slot)
+        if (slot >= 0 && initial.tileSlot < 0) offerFlowTile(ctx, f)
     }
 
     val actions = BlockActions(
@@ -144,6 +158,16 @@ fun FlowEditor(initial: Flow, isNew: Boolean, onDismiss: () -> Unit) {
                         }
                     }
                     SwitchRow("Enabled (triggers can start it)", flow.enabled) { flow = flow.copy(enabled = it) }
+                    val folders = Store.current.flows.map { it.folder }.filter { it.isNotBlank() }.distinct()
+                    OutlinedTextField(flow.folder, { flow = flow.copy(folder = it) }, Modifier.fillMaxWidth(), singleLine = true,
+                        label = { Text("Folder (optional)") }, supportingText = { Text("Groups flows on the Flows page") })
+                    if (folders.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        folders.forEach { fo -> FilterChip(flow.folder.trim() == fo, { flow = flow.copy(folder = fo) }, { Text(fo) }) }
+                    }
+                    HapticChooser("Vibration when it starts on its own", flow.haptic) { flow = flow.copy(haptic = it) }
+                    SwitchRow("Show in Quick Settings", inQs) { inQs = it }
+                    OutlinedButton({ save(); pinShortcut(ctx, flow) }, Modifier.fillMaxWidth()) { Text("Add to home screen") }
+                    RecentRuns(flow.id)
                     Text(
                         "Variables: type {name} in any text. Built in: {battery} {charging} {time} {date} {weekday} {app} {volume} {output} {trigger}. " +
                             "Triggers add their own, e.g. {notif_title} or {state}.",
@@ -289,6 +313,12 @@ private fun BlockCard(b: Block, first: Boolean, last: Boolean, a: BlockActions) 
                             Sub("Branch B")
                             BlockList(b.otherwise, b.id, Slot.ELSE, Kind.ACTION, a, "Add block")
                         }
+                        Holds.ASK -> {
+                            Sub("If “" + (b.p["yes"] ?: "Yes") + "”")
+                            BlockList(b.then, b.id, Slot.THEN, Kind.ACTION, a, "Add block")
+                            Sub("If “" + (b.p["no"] ?: "No") + "”")
+                            BlockList(b.otherwise, b.id, Slot.ELSE, Kind.ACTION, a, "Add block")
+                        }
                         Holds.NONE -> Unit
                     }
                 }
@@ -395,6 +425,9 @@ private fun BlockEditor(initial: Block, flow: Flow, onDismiss: () -> Unit, onSav
     var b by remember { mutableStateOf(initial) }
     var pickApp by remember { mutableStateOf<String?>(null) }
     var pickTime by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     fun v(key: String) = b.p[key] ?: Blocks.param(b.type, key)?.def ?: ""
     val mono = TextStyle(fontFamily = FontFamily.Monospace)
 
@@ -475,6 +508,16 @@ private fun BlockEditor(initial: Block, flow: Flow, onDismiss: () -> Unit, onSav
                     "Text can include {variables}, e.g. {battery} or {output}.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (def.kind != Kind.TRIGGER) {
+                    OutlinedButton({
+                        testing = true; testResult = null
+                        scope.launch { testResult = FlowEngine.testBlock(b, flow); testing = false }
+                    }, Modifier.fillMaxWidth(), enabled = !testing) { Text(if (testing) "Testing…" else "Test this block") }
+                    testResult?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                            color = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
         },
         confirmButton = { TextButton({ onSave(b) }) { Text("Done") } },
@@ -504,4 +547,48 @@ private fun TimeDialog(current: String, onDismiss: () -> Unit, onSet: (String) -
         confirmButton = { TextButton({ onSet("%02d:%02d".format(state.hour, state.minute)) }) { Text("Set") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun RecentRuns(id: String) {
+    val runs by FlowEngine.runs.collectAsState()
+    val list = runs[id].orEmpty()
+    if (list.isEmpty()) return
+    val fmt = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
+    Text("Recent runs", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+    list.forEach { r ->
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp)) {
+            Text("${fmt.format(java.util.Date(r.at))} · ${r.trigger} · ${r.result}", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+            val detail = r.lines + r.vars.entries.take(12).map { (k, v) -> "{$k} = $v" }
+            if (detail.isNotEmpty()) Text(detail.joinToString("\n"),
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** Android 13+: offer to drop the flow's tile straight into Quick Settings. */
+private fun offerFlowTile(ctx: Context, f: Flow) {
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    runCatching {
+        ctx.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
+            com.pluskey.toggles.Toggles.tileComponent(ctx, f.tileSlot), f.name,
+            android.graphics.drawable.Icon.createWithResource(ctx, com.pluskey.R.drawable.ic_t_flow), ctx.mainExecutor,
+        ) { }
+    }
+}
+
+/** Asks the launcher to pin a shortcut that runs the flow. */
+private fun pinShortcut(ctx: Context, f: Flow) {
+    val sm = ctx.getSystemService(android.content.pm.ShortcutManager::class.java)
+    if (!sm.isRequestPinShortcutSupported) {
+        android.widget.Toast.makeText(ctx, "Your launcher doesn't support shortcuts", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    val intent = android.content.Intent(ctx, RunFlowActivity::class.java)
+        .setAction(android.content.Intent.ACTION_VIEW).putExtra(RunFlowActivity.EXTRA, f.id)
+    val info = android.content.pm.ShortcutInfo.Builder(ctx, "flow_" + f.id)
+        .setShortLabel(f.name.take(24)).setLongLabel(f.name)
+        .setIcon(android.graphics.drawable.Icon.createWithResource(ctx, com.pluskey.R.mipmap.ic_launcher))
+        .setIntent(intent).build()
+    runCatching { sm.requestPinShortcut(info, null) }
 }
