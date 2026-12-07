@@ -66,7 +66,7 @@
         <!-- Home-screen entry. A new name (instead of MainActivity itself) so launchers that
              cache icons per entry, like the OnePlus launcher, load the current icon. -->
         <activity-alias
-            android:name=".Home"
+            android:name=".Launcher"
             android:exported="true"
             android:label="PlusKey"
             android:icon="@mipmap/ic_launcher"
