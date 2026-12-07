@@ -163,6 +163,10 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
     var inQs by remember { mutableStateOf(initial.tileSlot >= 0) }
     var options by remember { mutableStateOf(initial.values.joinToString(", ")) }
     var suffix by remember { mutableStateOf(initial.suffix) }
+    var statusBar by remember { mutableStateOf(initial.statusBar) }
+    val notifPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { }
     val cycle = options.isNotBlank()
     val mono = TextStyle(fontFamily = FontFamily.Monospace)
 
@@ -199,6 +203,13 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                         })
                     }
                 }
+                if (cycle) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Show value in status bar", Modifier.weight(1f))
+                    Switch(statusBar, { v ->
+                        statusBar = v
+                        if (v && Build.VERSION.SDK_INT >= 33) notifPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    })
+                }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Show in Quick Settings", Modifier.weight(1f))
                     Switch(inQs, { inQs = it })
@@ -218,7 +229,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                 val vals = options.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 val t = if (vals.isNotEmpty()) initial.copy(
                     title = title.trim(), onCmd = onCmd.trim(), offCmd = "", statusCmd = statusCmd.trim(), onMatch = "",
-                    icon = icon, tileSlot = slot, values = vals, suffix = suffix.trim(),
+                    icon = icon, tileSlot = slot, values = vals, suffix = suffix.trim(), statusBar = statusBar,
                 ) else initial.copy(
                     title = title.trim(), onCmd = onCmd.trim(), offCmd = offCmd.trim(),
                     statusCmd = if (offCmd.isBlank()) "" else statusCmd.trim(),
@@ -230,6 +241,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                 }
                 Toggles.syncTiles(ctx)
                 Toggles.updateTile(ctx, t)
+                com.pluskey.toggles.StatusIcon.update(ctx, t)
                 if (slot >= 0 && initial.tileSlot < 0) offerTile(ctx, t)
                 onDismiss()
             }, enabled = title.isNotBlank() && onCmd.isNotBlank()) { Text("Save") }
@@ -238,6 +250,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
             Row {
                 if (!isNew) TextButton({
                     Store.update { c ->
+                        com.pluskey.toggles.StatusIcon.update(ctx, initial.copy(statusBar = false))
                         c.copy(
                             toggles = c.toggles.filterNot { it.id == initial.id },
                             bindings = c.bindings.filterNot { it.action.type == com.pluskey.model.ActionType.TOGGLE && it.action.pkg == initial.id },

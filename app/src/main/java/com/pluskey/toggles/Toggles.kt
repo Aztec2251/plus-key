@@ -19,6 +19,7 @@ object Toggles {
     const val TILE_SLOTS = 8
 
     private lateinit var prefs: SharedPreferences
+    private lateinit var app: Context
     private val _on = MutableStateFlow<Map<String, Boolean>>(emptyMap())
     private val _output = MutableStateFlow<Map<String, Result>>(emptyMap())
     private val _value = MutableStateFlow<Map<String, String>>(emptyMap())
@@ -29,6 +30,7 @@ object Toggles {
     val output: StateFlow<Map<String, Result>> get() = _output
 
     fun init(ctx: Context) {
+        app = ctx.applicationContext
         prefs = ctx.getSharedPreferences("toggle_state", Context.MODE_PRIVATE)
         @Suppress("UNCHECKED_CAST")
         _on.value = prefs.all.filterValues { it is Boolean } as Map<String, Boolean>
@@ -44,8 +46,11 @@ object Toggles {
     }
 
     private fun rememberValue(t: Toggle, v: String) {
+        val changed = _value.value[t.id] != v
         _value.value = _value.value + (t.id to v)
         prefs.edit().putString("v_" + t.id, v).apply()
+        if (changed || t.statusBar) StatusIcon.update(app, t)
+        if (changed) updateTile(app, t)
     }
 
     fun valueOf(t: Toggle) = _value.value[t.id]
@@ -157,7 +162,7 @@ object Toggles {
     /** Built-in starting points. Hotspot and charge limit use your own commands (they're device-specific). */
     val presets: List<Toggle> = listOf(
         Toggle(
-            title = "Charge limit", icon = TileIcon.BATTERY, suffix = "%",
+            title = "Charge limit", icon = TileIcon.BATTERY, suffix = "%", statusBar = true,
             values = listOf("80", "85", "90", "95", "100"),
             onCmd = "settings put system regular_charge_protection_open_power_level {value}",
             statusCmd = "settings get system regular_charge_protection_open_power_level",

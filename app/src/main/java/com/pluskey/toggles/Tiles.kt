@@ -43,7 +43,7 @@ abstract class ToggleTile(private val slot: Int) : TileService() {
             tile.state = Tile.STATE_UNAVAILABLE
         } else {
             tile.label = t.title
-            tile.icon = Icon.createWithResource(this, Toggles.iconRes(t.icon))
+            tile.icon = StatusIcon.tileIcon(this, t)
             tile.state = when {
                 t.isCycle -> Tile.STATE_ACTIVE
                 t.oneShot -> Tile.STATE_INACTIVE

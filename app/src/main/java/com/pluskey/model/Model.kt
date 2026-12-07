@@ -77,6 +77,8 @@ data class Toggle(
     val values: List<String> = emptyList(),
     /** Shown after the value, e.g. "%". */
     val suffix: String = "",
+    /** Cycle toggles: show the current value as an icon in the status bar. */
+    val statusBar: Boolean = false,
 ) {
     val isCycle get() = values.isNotEmpty()
     val oneShot get() = !isCycle && offCmd.isBlank()
