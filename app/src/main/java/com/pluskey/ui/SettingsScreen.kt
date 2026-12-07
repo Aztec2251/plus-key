@@ -175,3 +175,29 @@ fun LockMediaCard() {
         if (pkg != null) Store.update { c -> c.copy(lockMediaApps = (c.lockMediaApps + pkg).distinct()) }
     }, onDismiss = { picking = false })
 }
+
+@Composable
+fun AlarmChargeCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cfg by Store.config.collectAsState()
+    fun save(f: (com.pluskey.model.Config) -> com.pluskey.model.Config) {
+        Store.update(f)
+        com.pluskey.toggles.AlarmCharge.schedule(ctx)
+    }
+    IconSection(R.drawable.ic_t_alarm, "Full charge before alarms") {
+        SwitchRow("Charge limit to 100% before my alarm", cfg.alarmCharge) { v -> save { it.copy(alarmCharge = v) } }
+        if (cfg.alarmCharge) {
+            PercentSlider("How long before", cfg.alarmChargeMinutes, 15..180, " min") { v -> save { it.copy(alarmChargeMinutes = (v / 5) * 5) } }
+            SwitchRow("Put the old limit back when the alarm rings", cfg.alarmChargeRestore) { v -> save { it.copy(alarmChargeRestore = v) } }
+            val fmt = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault())
+            val alarm = com.pluskey.toggles.AlarmCharge.nextAlarm(ctx)
+            Text(
+                if (alarm == null) "No alarm set in your clock app."
+                else "Next alarm ${fmt.format(java.util.Date(alarm))} → 100% from ${fmt.format(java.util.Date(alarm - cfg.alarmChargeMinutes * 60_000L))}",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Text("Uses your clock app's next alarm. Needs Shizuku.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

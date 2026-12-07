@@ -220,6 +220,12 @@
         </service>
 
         <receiver android:name=".flow.AlarmReceiver" android:exported="false" />
+        <receiver android:name=".toggles.AlarmChargeReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".flow.BootReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

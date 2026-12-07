@@ -196,6 +196,11 @@ data class Config(
     val quickMenu: List<Action> = emptyList(),
     /** Lock-screen full-screen player only for these apps (empty = any player). */
     val lockMediaApps: List<String> = emptyList(),
+    /** Set the charge limit to 100 % this long before the next alarm. */
+    val alarmCharge: Boolean = false,
+    val alarmChargeMinutes: Int = 60,
+    /** …and put the old limit back when the alarm rings. */
+    val alarmChargeRestore: Boolean = false,
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }
