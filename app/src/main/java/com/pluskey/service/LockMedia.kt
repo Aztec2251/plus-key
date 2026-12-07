@@ -44,7 +44,7 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
     fun onScreenOn() {
         if (!Toggles.flag(FLAG)) return
         job?.cancel()
-        job = scope.launch { run() }
+        job = scope.launch { runCatching { run() } }
     }
 
     /** Only needs to be locked: a paused player showing on the lock screen counts too. */
@@ -92,8 +92,7 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
     /** Taps the pill's song title (or art), staying clear of its pause button. */
     private fun tapPill() {
         val pill = mediaPill() ?: return
-        val target = visible(pill.findAccessibilityNodeInfosByViewId(PILL_TEXT))
-            ?: visible(pill.findAccessibilityNodeInfosByViewId(PILL_ICON))
+        val target = findIn(pill, PILL_TEXT) ?: findIn(pill, PILL_ICON)
         val r = Rect().also((target ?: pill)::getBoundsInScreen)
         val x = if (target != null) r.exactCenterX() else r.left + r.width() * 0.35f
         svc.tap(x, r.exactCenterY())
@@ -120,19 +119,34 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
     /** The bottom pill, but only when it's a media player (it has the play/pause button). */
     private fun mediaPill(): AccessibilityNodeInfo? {
         val pill = find(PILL) ?: return null
-        return pill.takeIf { it.findAccessibilityNodeInfosByViewId(PILL_PLAY).isNotEmpty() }
+        return pill.takeIf { findIn(it, PILL_PLAY) != null }
     }
 
+    /*
+     * Lookups walk the tree and compare ids by hand. findAccessibilityNodeInfosByViewId can't see
+     * the player's views: they come from the ColorOS plugin package, whose ids don't resolve in
+     * SystemUI's own resources. (That's why the card and full-screen states were never found.)
+     */
     private fun find(id: String): AccessibilityNodeInfo? {
         for (w in runCatching { svc.windows }.getOrDefault(emptyList())) {
             val root = w.root ?: continue
-            visible(root.findAccessibilityNodeInfosByViewId(id))?.let { return it }
+            findIn(root, id)?.let { return it }
         }
         return null
     }
 
-    private fun visible(nodes: List<AccessibilityNodeInfo>) = nodes.firstOrNull { n ->
+    private fun findIn(node: AccessibilityNodeInfo, id: String, depth: Int = 0): AccessibilityNodeInfo? {
+        if (depth > 40) return null
+        if (node.viewIdResourceName == id && isShown(node)) return node
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            findIn(child, id, depth + 1)?.let { return it }
+        }
+        return null
+    }
+
+    private fun isShown(n: AccessibilityNodeInfo): Boolean {
         val r = Rect().also(n::getBoundsInScreen)
-        n.isVisibleToUser && r.width() > 0 && r.height() > 0
+        return n.isVisibleToUser && r.width() > 0 && r.height() > 0
     }
 }

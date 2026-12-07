@@ -35,7 +35,11 @@ import kotlinx.coroutines.launch
 
 class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    // An error in any action must never crash the service (Android would switch it off).
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate +
+            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.w("PlusKey", "action failed", e) },
+    )
     private lateinit var lockMedia: LockMedia
     private val screenOn = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context, i: Intent) = lockMedia.onScreenOn()
