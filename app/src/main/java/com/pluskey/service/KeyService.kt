@@ -72,7 +72,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             kotlinx.coroutines.delay(delayMs)
             val msg = runCatching { "Saved Download/" + ScreenDump.save(this@KeyService, ScreenDump.capture(this@KeyService)) }
                 .getOrElse { "Capture failed: ${it.message}" }
-            buzz(); kotlinx.coroutines.delay(150); buzz()
+            Haptics.play(this@KeyService, com.pluskey.model.HapticStyle.DOUBLE)
             done(msg)
         }
     }
@@ -117,7 +117,12 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
-        if (pkg !in ignoredPkgs) foreground = pkg
+        if (pkg in ignoredPkgs || pkg == foreground) return
+        val old = foreground
+        foreground = pkg
+        // Flow triggers (the home screen doesn't count as an app here).
+        if (old != null && old !in launcherPkgs) com.pluskey.flow.FlowEngine.emit("t_app_close", mapOf("app" to old))
+        if (pkg !in launcherPkgs) com.pluskey.flow.FlowEngine.emit("t_app_open", mapOf("app" to pkg))
     }
 
     override fun onInterrupt() {}
@@ -129,7 +134,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     override fun foregroundPkg() = foreground
 
     override fun perform(binding: Binding) {
-        if (Store.current.vibrate) buzz()
+        Haptics.event(this, Haptics.Event.KEY)
         run(binding.action)
     }
 
@@ -200,6 +205,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             ActionType.SCREENSHOT -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
             ActionType.LOCK -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
             ActionType.SHELL -> if (a.text.isNotBlank()) ShizukuBridge.execAsync(a.text)
+            ActionType.RUN_FLOW -> com.pluskey.flow.FlowEngine.startById(a.pkg, manual = false)
             ActionType.TOGGLE -> cfg.toggles.firstOrNull { it.id == a.pkg }?.let { t -> scope.launch { Toggles.flip(this@KeyService, t) } }
         }
     }
@@ -220,6 +226,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
     }
 
+    fun startIntent(intent: Intent) = start(intent)
+
     private fun start(intent: Intent): Boolean {
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val ok = runCatching { startActivity(intent) }.isSuccess
@@ -229,12 +237,5 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             ShizukuBridge.execAsync("am start -n ${c.flattenToShortString()}")
         }
         return true
-    }
-
-    private fun buzz() {
-        runCatching {
-            getSystemService(VibratorManager::class.java).defaultVibrator
-                .vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
-        }
     }
 }

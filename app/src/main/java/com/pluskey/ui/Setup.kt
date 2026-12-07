@@ -44,6 +44,8 @@ object Setup {
         val pkg = ctx.packageName
         ShizukuBridge.exec("pm grant $pkg android.permission.WRITE_SECURE_SETTINGS") ?: return false
         ShizukuBridge.exec("appops set $pkg ACCESS_RESTRICTED_SETTINGS allow")
+        ShizukuBridge.exec("cmd notification allow_dnd $pkg") // ringer / volume blocks in flows
+        ShizukuBridge.exec("appops set $pkg SCHEDULE_EXACT_ALARM allow") // time triggers
         ShizukuBridge.exec("cmd notification allow_listener ${ComponentName(ctx, MediaListener::class.java).flattenToString()}")
         enableAccessibilityDirect(ctx)
         return true

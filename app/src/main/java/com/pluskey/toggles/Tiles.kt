@@ -25,6 +25,7 @@ abstract class ToggleTile(private val slot: Int) : TileService() {
         val t = toggle() ?: return
         if (busy) return
         busy = true
+        com.pluskey.service.Haptics.event(this, com.pluskey.service.Haptics.Event.TILE)
         // Show the new state right away; the real result corrects it if the command fails.
         if (t.isCycle) qsTile?.apply { subtitle = Toggles.nextValue(t) + t.suffix; updateTile() }
         else if (!t.oneShot) qsTile?.apply { state = if (Toggles.isOn(t)) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE; updateTile() }

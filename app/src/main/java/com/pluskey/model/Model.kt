@@ -1,5 +1,7 @@
 package com.pluskey.model
 
+import androidx.annotation.DrawableRes
+import com.pluskey.R
 import kotlinx.serialization.Serializable
 import java.util.UUID
 
@@ -51,11 +53,72 @@ enum class ActionType(val label: String) {
     LOCK("Lock screen"),
     SHELL("Shell command (Shizuku)"),
     TOGGLE("Flip a toggle"),
+    RUN_FLOW("Run a flow"),
 }
 
-enum class TileIcon {
-    POWER, BOLT, BATTERY, HOTSPOT, COFFEE, MOON, CODE,
-    WIFI, BLUETOOTH, DATA, AIRPLANE, LOCATION, SUN, EYE, ROTATE, LOCK, SHIELD, VOLUME, BELL, MUSIC, MIC, CAMERA, FLASHLIGHT, TIMER, GAME, PHONE, STAR,
+enum class TileIcon(@DrawableRes val res: Int, val label: String) {
+    POWER(R.drawable.ic_t_power, "Power"),
+    BOLT(R.drawable.ic_t_bolt, "Bolt"),
+    BATTERY(R.drawable.ic_t_battery, "Battery"),
+    CHARGING(R.drawable.ic_t_charging, "Charging"),
+    HOTSPOT(R.drawable.ic_t_hotspot, "Hotspot"),
+    COFFEE(R.drawable.ic_t_coffee, "Coffee"),
+    MOON(R.drawable.ic_t_moon, "Moon"),
+    SUN(R.drawable.ic_t_sun, "Sun"),
+    BRIGHTNESS(R.drawable.ic_t_brightness_half, "Brightness"),
+    CODE(R.drawable.ic_t_code, "Code"),
+    BUG(R.drawable.ic_t_bug, "Bug"),
+    WRENCH(R.drawable.ic_t_wrench, "Wrench"),
+    SETTINGS(R.drawable.ic_t_settings, "Settings"),
+    CHIP(R.drawable.ic_t_chip, "Chip"),
+    WIFI(R.drawable.ic_t_wifi, "Wi-Fi"),
+    WIFI_OFF(R.drawable.ic_t_wifi_off, "Wi-Fi off"),
+    BLUETOOTH(R.drawable.ic_t_bluetooth, "Bluetooth"),
+    BLUETOOTH_OFF(R.drawable.ic_t_bluetooth_off, "Bluetooth off"),
+    DATA(R.drawable.ic_t_data, "Data"),
+    SIGNAL(R.drawable.ic_t_signal, "Signal"),
+    AIRPLANE(R.drawable.ic_t_airplane, "Airplane"),
+    NFC(R.drawable.ic_t_nfc, "NFC"),
+    USB(R.drawable.ic_t_usb, "USB"),
+    SYNC(R.drawable.ic_t_sync, "Sync"),
+    CLOUD(R.drawable.ic_t_cloud, "Cloud"),
+    DOWNLOAD(R.drawable.ic_t_download, "Download"),
+    LINK(R.drawable.ic_t_link, "Link"),
+    LOCATION(R.drawable.ic_t_location, "Location"),
+    EYE(R.drawable.ic_t_eye, "Eye"),
+    EYE_OFF(R.drawable.ic_t_eye_off, "Eye off"),
+    ROTATE(R.drawable.ic_t_rotate, "Rotate"),
+    RESTART(R.drawable.ic_t_restart, "Restart"),
+    LOCK(R.drawable.ic_t_lock, "Lock"),
+    LOCK_OPEN(R.drawable.ic_t_lock_open, "Unlocked"),
+    SHIELD(R.drawable.ic_t_shield, "Shield"),
+    MONITOR(R.drawable.ic_t_monitor, "Display"),
+    KEYBOARD(R.drawable.ic_t_keyboard, "Keyboard"),
+    PALETTE(R.drawable.ic_t_palette, "Palette"),
+    SPEED(R.drawable.ic_t_speed, "Speed"),
+    VOLUME(R.drawable.ic_t_volume, "Volume"),
+    VOLUME_OFF(R.drawable.ic_t_volume_off, "Muted"),
+    VIBRATION(R.drawable.ic_t_vibration, "Vibration"),
+    BELL(R.drawable.ic_t_bell, "Bell"),
+    BELL_OFF(R.drawable.ic_t_bell_off, "Bell off"),
+    DND(R.drawable.ic_t_dnd, "Do not disturb"),
+    MUSIC(R.drawable.ic_t_music, "Music"),
+    HEADPHONES(R.drawable.ic_t_headphones, "Headphones"),
+    MIC(R.drawable.ic_t_mic, "Mic"),
+    MIC_OFF(R.drawable.ic_t_mic_off, "Mic off"),
+    CAMERA(R.drawable.ic_t_camera, "Camera"),
+    IMAGE(R.drawable.ic_t_image, "Image"),
+    FLASHLIGHT(R.drawable.ic_t_flashlight, "Flashlight"),
+    FLASH_OFF(R.drawable.ic_t_flash_off, "Flash off"),
+    TIMER(R.drawable.ic_t_timer, "Timer"),
+    ALARM(R.drawable.ic_t_alarm, "Alarm"),
+    MESSAGE(R.drawable.ic_t_message, "Message"),
+    PHONE(R.drawable.ic_t_phone, "Phone"),
+    HOME(R.drawable.ic_t_home, "Home"),
+    GAME(R.drawable.ic_t_game, "Game"),
+    LEAF(R.drawable.ic_t_leaf, "Eco"),
+    STAR(R.drawable.ic_t_star, "Star"),
+    FLOW(R.drawable.ic_t_flow, "Flow"),
 }
 
 /**
@@ -79,7 +142,10 @@ data class Toggle(
     val suffix: String = "",
     /** Cycle toggles: show the current value as an icon in the status bar. */
     val statusBar: Boolean = false,
+    /** Switches only: icon shown while off. null = same icon both ways. */
+    val offIcon: TileIcon? = null,
 ) {
+    fun iconFor(on: Boolean) = if (!on && offIcon != null && !isCycle && !oneShot) offIcon else icon
     val isCycle get() = values.isNotEmpty()
     val oneShot get() = !isCycle && offCmd.isBlank()
     val checkable get() = statusCmd.isNotBlank() && onMatch.isNotBlank()
@@ -116,7 +182,25 @@ data class Config(
     val musicPkg: String = "com.spotify.music",
     /** After cold-starting the music app, jump back to whatever was open. */
     val returnToApp: Boolean = true,
+    val haptics: Haptics = Haptics(),
+    val flows: List<Flow> = emptyList(),
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }
 }
+
+enum class HapticStyle(val label: String) {
+    TICK("Tick"), CLICK("Click"), HEAVY("Heavy"), DOUBLE("Double"), BUZZ("Buzz"),
+}
+
+/** Vibration feedback. [Config.vibrate] stays the switch for key rules. */
+@Serializable
+data class Haptics(
+    val style: HapticStyle = HapticStyle.TICK,
+    /** 1..100 %. */
+    val strength: Int = 70,
+    /** Buzz length. */
+    val lengthMs: Int = 40,
+    val onTile: Boolean = false,
+    val onFlow: Boolean = true,
+)

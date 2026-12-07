@@ -89,6 +89,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private val tabs = listOf(
+    "Toggles" to R.drawable.ic_t_power,
+    "Flows" to R.drawable.ic_t_flow,
+    "Plus Key" to R.drawable.ic_plus,
+    "Settings" to R.drawable.ic_t_settings,
+)
+
 @Composable
 private fun Screen(tick: Int) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
@@ -97,22 +104,28 @@ private fun Screen(tick: Int) {
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(if (tab == 0) "Toggles" else "Plus Key", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Text(tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             SetupCard(tick)
-            if (tab == 0) {
-                TogglesScreen(tick)
-            } else {
-                PlusKeyCard()
-                RulesCard()
-                MusicCard()
-                ButtonTesterCard()
-                ScreenCaptureCard()
+            when (tab) {
+                0 -> TogglesScreen(tick)
+                1 -> FlowsScreen()
+                2 -> {
+                    PlusKeyCard()
+                    RulesCard()
+                }
+                else -> {
+                    HapticsCard()
+                    MusicCard()
+                    ButtonTesterCard()
+                    ScreenCaptureCard()
+                }
             }
             Spacer(Modifier.height(24.dp))
         }
         NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
-            NavigationBarItem(tab == 0, { tab = 0 }, { Icon(painterResource(R.drawable.ic_t_power), null) }, label = { Text("Toggles") })
-            NavigationBarItem(tab == 1, { tab = 1 }, { Icon(painterResource(R.drawable.ic_plus), null) }, label = { Text("Plus Key") })
+            tabs.forEachIndexed { i, (label, icon) ->
+                NavigationBarItem(tab == i, { tab = i }, { Icon(painterResource(icon), null) }, label = { Text(label) })
+            }
         }
     }
 }
@@ -364,7 +377,7 @@ private fun MusicCard() {
     val cfg by Store.config.collectAsState()
     var picking by remember { mutableStateOf(false) }
 
-    Section("Music & feedback") {
+    Section("Music") {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Music app", style = MaterialTheme.typography.bodyMedium)
@@ -374,7 +387,6 @@ private fun MusicCard() {
             TextButton({ picking = true }) { Text(Apps.label(ctx, cfg.musicPkg)) }
         }
         SwitchRow("Close music app after starting it (back)", cfg.returnToApp) { v -> Store.update { it.copy(returnToApp = v) } }
-        SwitchRow("Vibrate when a rule runs", cfg.vibrate) { v -> Store.update { it.copy(vibrate = v) } }
     }
 
     if (picking) AppPickerDialog("Music app", onPick = { pkg ->
@@ -384,7 +396,7 @@ private fun MusicCard() {
 }
 
 @Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
         Switch(checked, onChange)

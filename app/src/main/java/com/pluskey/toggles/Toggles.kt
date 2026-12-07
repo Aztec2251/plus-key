@@ -41,8 +41,10 @@ object Toggles {
     fun isOn(t: Toggle) = _on.value[t.id] == true
 
     private fun remember(t: Toggle, value: Boolean) {
+        val changed = _on.value[t.id] != value
         _on.value = _on.value + (t.id to value)
         prefs.edit().putBoolean(t.id, value).apply()
+        if (changed) com.pluskey.flow.FlowEngine.emit("t_toggle", mapOf("toggle" to t.id, "state" to if (value) "on" else "off"))
     }
 
     private fun rememberValue(t: Toggle, v: String) {
@@ -85,8 +87,17 @@ object Toggles {
         }
     }
 
+    /** "@flow <name>": runs a flow (so a toggle or tile can start one). */
+    private fun flowCommand(cmd: String): Result? {
+        val c = cmd.trim()
+        if (!c.startsWith("@flow ")) return null
+        val name = c.removePrefix("@flow ").trim()
+        return if (com.pluskey.flow.FlowEngine.startByName(name)) Result(true, "") else Result(false, "No flow called \"$name\"")
+    }
+
     suspend fun exec(cmd: String): Result {
         appCommand(cmd)?.let { return it }
+        flowCommand(cmd)?.let { return it }
         if (!ShizukuBridge.awaitReady()) return Result(false, "Shizuku isn't connected")
         val wrapped = if (cmd.trimStart().startsWith("@")) cmd.trim() else "( $cmd\n) 2>&1; echo \"__pk_exit=$?\""
         val raw = ShizukuBridge.exec(wrapped) ?: return Result(false, "Shizuku call failed")
@@ -145,35 +156,10 @@ object Toggles {
         if (t.tileSlot >= 0) runCatching { TileService.requestListeningState(ctx, tileComponent(ctx, t.tileSlot)) }
     }
 
-    fun iconRes(i: TileIcon) = when (i) {
-        TileIcon.POWER -> R.drawable.ic_t_power
-        TileIcon.BOLT -> R.drawable.ic_t_bolt
-        TileIcon.BATTERY -> R.drawable.ic_t_battery
-        TileIcon.HOTSPOT -> R.drawable.ic_t_hotspot
-        TileIcon.COFFEE -> R.drawable.ic_t_coffee
-        TileIcon.MOON -> R.drawable.ic_t_moon
-        TileIcon.CODE -> R.drawable.ic_t_code
-        TileIcon.WIFI -> R.drawable.ic_t_wifi
-        TileIcon.BLUETOOTH -> R.drawable.ic_t_bluetooth
-        TileIcon.DATA -> R.drawable.ic_t_data
-        TileIcon.AIRPLANE -> R.drawable.ic_t_airplane
-        TileIcon.LOCATION -> R.drawable.ic_t_location
-        TileIcon.SUN -> R.drawable.ic_t_sun
-        TileIcon.EYE -> R.drawable.ic_t_eye
-        TileIcon.ROTATE -> R.drawable.ic_t_rotate
-        TileIcon.LOCK -> R.drawable.ic_t_lock
-        TileIcon.SHIELD -> R.drawable.ic_t_shield
-        TileIcon.VOLUME -> R.drawable.ic_t_volume
-        TileIcon.BELL -> R.drawable.ic_t_bell
-        TileIcon.MUSIC -> R.drawable.ic_t_music
-        TileIcon.MIC -> R.drawable.ic_t_mic
-        TileIcon.CAMERA -> R.drawable.ic_t_camera
-        TileIcon.FLASHLIGHT -> R.drawable.ic_t_flashlight
-        TileIcon.TIMER -> R.drawable.ic_t_timer
-        TileIcon.GAME -> R.drawable.ic_t_game
-        TileIcon.PHONE -> R.drawable.ic_t_phone
-        TileIcon.STAR -> R.drawable.ic_t_star
-    }
+    fun iconRes(i: TileIcon) = i.res
+
+    /** Icon for the toggle's current state (switches can have a separate off icon). */
+    fun iconFor(t: Toggle) = t.iconFor(isOn(t)).res
 
     /** Built-in starting points. Hotspot and charge limit use your own commands (they're device-specific). */
     val presets: List<Toggle> = listOf(
@@ -203,6 +189,15 @@ object Toggles {
             title = "Dark mode", icon = TileIcon.MOON,
             onCmd = "cmd uimode night yes", offCmd = "cmd uimode night no",
             statusCmd = "cmd uimode night", onMatch = "yes",
+        ),
+        Toggle(
+            title = "Wi-Fi", icon = TileIcon.WIFI, offIcon = TileIcon.WIFI_OFF,
+            onCmd = "svc wifi enable", offCmd = "svc wifi disable",
+            statusCmd = "settings get global wifi_on", onMatch = "1",
+        ),
+        Toggle(
+            title = "Run a flow", icon = TileIcon.FLOW,
+            onCmd = "@flow My flow",
         ),
         Toggle(
             title = "Battery saver", icon = TileIcon.BATTERY,

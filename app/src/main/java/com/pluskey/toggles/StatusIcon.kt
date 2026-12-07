@@ -63,7 +63,7 @@ object StatusIcon {
     fun tileIcon(ctx: Context, t: Toggle): Icon {
         val v = Toggles.valueOf(t)
         if (!t.isCycle || t.icon != TileIcon.BATTERY || v == null) {
-            return Icon.createWithResource(ctx, Toggles.iconRes(t.icon))
+            return Icon.createWithResource(ctx, Toggles.iconFor(t))
         }
         val idx = t.values.indexOf(v).coerceAtLeast(0)
         val frac = if (t.values.size <= 1) 1f else 0.3f + 0.7f * idx / (t.values.size - 1)

@@ -110,7 +110,8 @@ private fun ToggleRow(t: Toggle, onEdit: () -> Unit) {
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                M3Icon(painterResource(Toggles.iconRes(t.icon)), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                M3Icon(painterResource(t.iconFor(states[t.id] == true).res), null, Modifier.size(22.dp),
+                    tint = if (t.isCycle || t.oneShot || states[t.id] == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(t.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
@@ -160,6 +161,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
     var statusCmd by remember { mutableStateOf(initial.statusCmd) }
     var onMatch by remember { mutableStateOf(initial.onMatch) }
     var icon by remember { mutableStateOf(initial.icon) }
+    var offIcon by remember { mutableStateOf(initial.offIcon) }
     var inQs by remember { mutableStateOf(initial.tileSlot >= 0) }
     var options by remember { mutableStateOf(initial.values.joinToString(", ")) }
     var suffix by remember { mutableStateOf(initial.suffix) }
@@ -181,7 +183,8 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                     supportingText = { Text("e.g. 80, 85, 90 makes a tile that steps through them; use {value} in the command") })
                 if (cycle) OutlinedTextField(suffix, { suffix = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Unit shown after value (optional)") })
-                OutlinedTextField(onCmd, { onCmd = it }, Modifier.fillMaxWidth(), label = { Text(if (cycle) "Command" else "On command") }, textStyle = mono)
+                OutlinedTextField(onCmd, { onCmd = it }, Modifier.fillMaxWidth(), label = { Text(if (cycle) "Command" else "On command") }, textStyle = mono,
+                    supportingText = { Text("Shell command, or @flow Name to run a flow") })
                 if (!cycle) OutlinedTextField(offCmd, { offCmd = it }, Modifier.fillMaxWidth(), label = { Text("Off command") }, textStyle = mono,
                     supportingText = { Text("Leave empty for a one-tap button instead of a switch") })
                 if (cycle) {
@@ -195,12 +198,17 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                             label = { Text("It's on when output contains") })
                     }
                 }
-                Text("Icon", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TileIcon.entries.forEach { i ->
-                        FilterChip(icon == i, { icon = i }, {
-                            M3Icon(painterResource(Toggles.iconRes(i)), i.name, Modifier.size(18.dp))
-                        })
+                val isSwitch = !cycle && offCmd.isNotBlank()
+                Text(if (isSwitch && offIcon != null) "Icon when on" else "Icon", style = MaterialTheme.typography.labelLarge)
+                IconPicker(icon) { icon = it }
+                if (isSwitch) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Different icon when off", Modifier.weight(1f))
+                        Switch(offIcon != null, { v -> offIcon = if (v) icon else null })
+                    }
+                    offIcon?.let { cur ->
+                        Text("Icon when off", style = MaterialTheme.typography.labelLarge)
+                        IconPicker(cur) { offIcon = it }
                     }
                 }
                 if (cycle) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -229,12 +237,13 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                 val vals = options.split(',').map { it.trim() }.filter { it.isNotEmpty() }
                 val t = if (vals.isNotEmpty()) initial.copy(
                     title = title.trim(), onCmd = onCmd.trim(), offCmd = "", statusCmd = statusCmd.trim(), onMatch = "",
-                    icon = icon, tileSlot = slot, values = vals, suffix = suffix.trim(), statusBar = statusBar,
+                    icon = icon, tileSlot = slot, values = vals, suffix = suffix.trim(), statusBar = statusBar, offIcon = null,
                 ) else initial.copy(
                     title = title.trim(), onCmd = onCmd.trim(), offCmd = offCmd.trim(),
                     statusCmd = if (offCmd.isBlank()) "" else statusCmd.trim(),
                     onMatch = if (offCmd.isBlank() || statusCmd.isBlank()) "" else onMatch.trim(),
                     icon = icon, tileSlot = slot, values = emptyList(), suffix = "",
+                    offIcon = if (offCmd.isBlank()) null else offIcon,
                 )
                 Store.update { c ->
                     c.copy(toggles = if (c.toggles.any { it.id == t.id }) c.toggles.map { if (it.id == t.id) t else it } else c.toggles + t)
@@ -271,7 +280,23 @@ private fun offerTile(ctx: Context, t: Toggle) {
     runCatching {
         ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
             Toggles.tileComponent(ctx, t.tileSlot), t.title,
-            Icon.createWithResource(ctx, Toggles.iconRes(t.icon)), ctx.mainExecutor,
+            Icon.createWithResource(ctx, Toggles.iconFor(t)), ctx.mainExecutor,
         ) { }
+    }
+}
+
+/** Grid of icons with names under the selected one. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun IconPicker(selected: TileIcon, onPick: (TileIcon) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TileIcon.entries.forEach { i ->
+                FilterChip(selected == i, { onPick(i) }, {
+                    M3Icon(painterResource(i.res), i.label, Modifier.size(18.dp))
+                })
+            }
+        }
+        Text("Selected: " + selected.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

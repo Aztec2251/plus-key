@@ -115,6 +115,7 @@ fun describe(ctx: Context, a: Action): String = when (a.type) {
     ActionType.SWIPE -> "Swipe ${a.x1},${a.y1} → ${a.x2},${a.y2}"
     ActionType.SHELL -> "Shell: ${a.text}"
     ActionType.TOGGLE -> "Flip " + (com.pluskey.model.Store.current.toggles.firstOrNull { it.id == a.pkg }?.title ?: "toggle")
+    ActionType.RUN_FLOW -> "Run " + (com.pluskey.model.Store.current.flows.firstOrNull { it.id == a.pkg }?.name ?: "flow")
     else -> a.type.label
 }
 
@@ -126,6 +127,7 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
     var pickApp by remember { mutableStateOf(false) }
     var params by remember { mutableStateOf<ActionType?>(null) }
     var pickToggle by remember { mutableStateOf(false) }
+    var pickFlow by remember { mutableStateOf(false) }
 
     Box(modifier) {
         OutlinedButton({ menu = true }, Modifier.fillMaxWidth()) {
@@ -137,6 +139,7 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
                 when (t) {
                     ActionType.OPEN_APP -> pickApp = true
                     ActionType.TOGGLE -> pickToggle = true
+                    ActionType.RUN_FLOW -> pickFlow = true
                     ActionType.TAP, ActionType.SWIPE, ActionType.SHELL -> params = t
                     else -> onChange(Action(t))
                 }
@@ -169,6 +172,26 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
                 }
             },
             confirmButton = { TextButton({ pickToggle = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (pickFlow) {
+        val flows = com.pluskey.model.Store.current.flows
+        AlertDialog(
+            onDismissRequest = { pickFlow = false },
+            title = { Text("Which flow?") },
+            text = {
+                Column {
+                    if (flows.isEmpty()) Text("Make one on the Flows page first.")
+                    flows.forEach { f ->
+                        Text(f.name, Modifier.fillMaxWidth().clickable {
+                            pickFlow = false
+                            onChange(Action(ActionType.RUN_FLOW, pkg = f.id))
+                        }.padding(vertical = 12.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton({ pickFlow = false }) { Text("Cancel") } },
         )
     }
 

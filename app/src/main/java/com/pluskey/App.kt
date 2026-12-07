@@ -13,6 +13,7 @@ class App : Application() {
         KeyHub.init(this)
         ShizukuBridge.init(this)
         Toggles.init(this)
+        com.pluskey.flow.FlowEngine.init(this)
         com.pluskey.toggles.StatusIcon.refreshAll(this)
     }
 }
