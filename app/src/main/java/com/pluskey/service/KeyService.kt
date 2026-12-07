@@ -54,7 +54,23 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         }
     }
 
+    companion object {
+        @Volatile var instance: KeyService? = null
+    }
+
+    /** Captures the screen's element tree after a delay and saves it to Downloads. */
+    fun captureScreenLater(delayMs: Long, done: (String) -> Unit) {
+        scope.launch {
+            kotlinx.coroutines.delay(delayMs)
+            val msg = runCatching { "Saved Download/" + ScreenDump.save(this@KeyService, ScreenDump.capture(this@KeyService)) }
+                .getOrElse { "Capture failed: ${it.message}" }
+            buzz(); kotlinx.coroutines.delay(150); buzz()
+            done(msg)
+        }
+    }
+
     override fun onServiceConnected() {
+        instance = this
         audio = getSystemService(AudioManager::class.java)
         engine = KeyEngine(this)
         media = Media(this, this)
@@ -80,6 +96,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     }
 
     override fun onDestroy() {
+        instance = null
         KeyHub.engine = null
         runCatching { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
         scope.cancel()

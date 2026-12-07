@@ -106,6 +106,7 @@ private fun Screen(tick: Int) {
                 RulesCard()
                 MusicCard()
                 ButtonTesterCard()
+                ScreenCaptureCard()
             }
             Spacer(Modifier.height(24.dp))
         }
@@ -391,6 +392,24 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 }
 
 // ---------------- diagnostics ----------------
+
+@Composable
+private fun ScreenCaptureCard() {
+    var status by remember { mutableStateOf<String?>(null) }
+    Section("Screen capture") {
+        Text("For setting up lock-screen actions: tap Capture, lock your phone with music playing, and wait for the double buzz (10 s). A text file listing what's on screen is saved to Downloads.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OutlinedButton({
+            val svc = com.pluskey.service.KeyService.instance
+            if (svc == null) status = "Turn on button access (accessibility) first"
+            else {
+                status = "Capturing in 10 s… lock your phone now"
+                svc.captureScreenLater(10_000) { status = it }
+            }
+        }, Modifier.fillMaxWidth()) { Text("Capture in 10 seconds") }
+        status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+    }
+}
 
 @Composable
 private fun ButtonTesterCard() {
