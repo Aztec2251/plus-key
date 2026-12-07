@@ -103,7 +103,7 @@ class Media(private val ctx: Context, private val host: Host) {
 
     /**
      * Opens the music app, backs out of it as soon as it's on screen (back, not home, so you
-     * land in the app you were using), and meanwhile: wait 1/2 s, press play, check every 1/4 s,
+     * land in the app you were using), and meanwhile: wait (Settings, default 1/2 s), press play, check every 1/4 s,
      * press again until it's playing.
      */
     private suspend fun coldStart(pkg: String, closeAfter: Boolean) = coroutineScope {
@@ -120,7 +120,7 @@ class Media(private val ctx: Context, private val host: Host) {
             }
         }
 
-        delay(500)
+        delay(com.pluskey.model.Store.current.resumeDelayMs.toLong())
         repeat(16) {
             val c = controllers().firstOrNull { it.packageName == pkg }
             if (c != null) {

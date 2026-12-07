@@ -182,6 +182,8 @@ data class Config(
     val musicPkg: String = "com.spotify.music",
     /** After cold-starting the music app, jump back to whatever was open. */
     val returnToApp: Boolean = true,
+    /** After cold-starting the music app, wait this long before pressing play. */
+    val resumeDelayMs: Int = 500,
     val haptics: Haptics = Haptics(),
     val flows: List<Flow> = emptyList(),
 ) {

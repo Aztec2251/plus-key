@@ -387,6 +387,9 @@ private fun MusicCard() {
             TextButton({ picking = true }) { Text(Apps.label(ctx, cfg.musicPkg)) }
         }
         SwitchRow("Close music app after starting it (back)", cfg.returnToApp) { v -> Store.update { it.copy(returnToApp = v) } }
+        TimingSlider("Wait before resuming music", cfg.resumeDelayMs, 0..3000) { v -> Store.update { it.copy(resumeDelayMs = v) } }
+        Text("How long to wait after the music app opens before pressing play. If it doesn't start, it keeps retrying every 1/4 s.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
     if (picking) AppPickerDialog("Music app", onPick = { pkg ->
