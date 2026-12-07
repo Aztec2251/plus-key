@@ -1,0 +1,51 @@
+package com.pluskey.model
+
+import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.json.Json
+import java.io.File
+
+object Store {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private lateinit var file: File
+    private val state = MutableStateFlow(Config())
+    val config: StateFlow<Config> get() = state
+    val current: Config get() = state.value
+
+    fun init(ctx: Context) {
+        file = File(ctx.filesDir, "config.json")
+        state.value = runCatching { json.decodeFromString<Config>(file.readText()) }.getOrDefault(Config())
+    }
+
+    @Synchronized
+    fun update(block: (Config) -> Config) {
+        val next = block(state.value)
+        state.value = next
+        val tmp = File(file.parentFile, "config.json.tmp")
+        tmp.writeText(json.encodeToString(Config.serializer(), next))
+        tmp.renameTo(file)
+    }
+
+    /** Sets (or clears, with NONE) the "everywhere" binding for a key + gesture. */
+    fun setGlobal(keyId: String, gesture: Gesture, action: Action) = update { c ->
+        val rest = c.bindings.filterNot { it.keyId == keyId && it.gesture == gesture && it.appPkg == null }
+        c.copy(bindings = if (action.type == ActionType.NONE) rest else rest + Binding(keyId = keyId, gesture = gesture, action = action))
+    }
+
+    /** Registers a recorded key, or refreshes it if that scan code is already known. */
+    fun upsertKey(label: String, scan: Int, keyCode: Int): KeyConfig {
+        var result: KeyConfig? = null
+        update { c ->
+            val existing = c.keyByScan(scan)
+            if (existing != null) {
+                result = existing.copy(keyCode = if (keyCode != 0) keyCode else existing.keyCode)
+                c.copy(keys = c.keys.map { if (it.id == existing.id) result!! else it })
+            } else {
+                result = KeyConfig(label = label, scanCode = scan, keyCode = keyCode)
+                c.copy(keys = c.keys + result!!)
+            }
+        }
+        return result!!
+    }
+}

@@ -1,0 +1,264 @@
+package com.pluskey.ui
+
+import android.app.StatusBarManager
+import android.content.Context
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.widget.Toast
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon as M3Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.pluskey.model.Store
+import com.pluskey.model.TileIcon
+import com.pluskey.model.Toggle
+import com.pluskey.toggles.Toggles
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun TogglesScreen(tick: Int) {
+    val cfg by Store.config.collectAsState()
+    var editing by remember { mutableStateOf<Toggle?>(null) }
+    var addMenu by remember { mutableStateOf(false) }
+
+    // Re-read real states whenever the app comes back to the front.
+    LaunchedEffect(tick) { Store.current.toggles.forEach { Toggles.refresh(it) } }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Shell-command switches, run through Shizuku. Tap one to edit it.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        cfg.toggles.forEach { t -> ToggleRow(t) { editing = t } }
+
+        Box {
+            Button({ addMenu = true }, Modifier.fillMaxWidth()) { Text("New toggle") }
+            DropdownMenu(addMenu, { addMenu = false }) {
+                DropdownMenuItem({ Text("Blank: my own command") }, {
+                    addMenu = false
+                    editing = Toggle(title = "", onCmd = "")
+                })
+                HorizontalDivider()
+                Toggles.presets.forEach { p ->
+                    DropdownMenuItem({ Text(p.title) }, { addMenu = false; editing = p.copy(id = java.util.UUID.randomUUID().toString()) })
+                }
+            }
+        }
+    }
+
+    editing?.let { t ->
+        ToggleEditor(t, isNew = cfg.toggles.none { it.id == t.id }, onDismiss = { editing = null })
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ToggleRow(t: Toggle, onEdit: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val states by Toggles.on.collectAsState()
+    val outputs by Toggles.output.collectAsState()
+    val values by Toggles.value.collectAsState()
+    var busy by remember { mutableStateOf(false) }
+    val result = outputs[t.id]
+
+    Card(
+        Modifier.fillMaxWidth().clickable(onClick = onEdit),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                M3Icon(painterResource(Toggles.iconRes(t.icon)), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(t.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    if (t.tileSlot >= 0) Text("In Quick Settings", style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (t.isCycle) {
+                    Text(values[t.id]?.let { it + t.suffix } ?: "?", style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary)
+                } else if (t.oneShot) {
+                    FilledTonalButton({ busy = true; scope.launch { Toggles.set(ctx, t, true); busy = false } }, enabled = !busy) {
+                        Text(if (busy) "…" else "Run")
+                    }
+                } else {
+                    Switch(states[t.id] == true, { v -> busy = true; scope.launch { Toggles.set(ctx, t, v); busy = false } }, enabled = !busy)
+                }
+            }
+            if (t.isCycle) {
+                FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    t.values.forEach { v ->
+                        FilterChip(values[t.id] == v, {
+                            if (!busy) { busy = true; scope.launch { Toggles.setValue(ctx, t, v); busy = false } }
+                        }, { Text(v + t.suffix) })
+                    }
+                }
+            }
+            if (result != null && (!result.ok || (t.oneShot && result.output.isNotEmpty()))) {
+                Text(
+                    (if (result.ok) "" else "Failed: ") + result.output.ifEmpty { "(no output)" },
+                    Modifier.padding(top = 6.dp),
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                    color = if (result.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                    maxLines = 4, overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit) {
+    val ctx = LocalContext.current
+    var title by remember { mutableStateOf(initial.title) }
+    var onCmd by remember { mutableStateOf(initial.onCmd) }
+    var offCmd by remember { mutableStateOf(initial.offCmd) }
+    var statusCmd by remember { mutableStateOf(initial.statusCmd) }
+    var onMatch by remember { mutableStateOf(initial.onMatch) }
+    var icon by remember { mutableStateOf(initial.icon) }
+    var inQs by remember { mutableStateOf(initial.tileSlot >= 0) }
+    var options by remember { mutableStateOf(initial.values.joinToString(", ")) }
+    var suffix by remember { mutableStateOf(initial.suffix) }
+    val cycle = options.isNotBlank()
+    val mono = TextStyle(fontFamily = FontFamily.Monospace)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (isNew) "New toggle" else "Edit toggle") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
+                OutlinedTextField(options, { options = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Options (optional)") },
+                    supportingText = { Text("e.g. 80, 85, 90 makes a tile that steps through them; use {value} in the command") })
+                if (cycle) OutlinedTextField(suffix, { suffix = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("Unit shown after value (optional)") })
+                OutlinedTextField(onCmd, { onCmd = it }, Modifier.fillMaxWidth(), label = { Text(if (cycle) "Command" else "On command") }, textStyle = mono)
+                if (!cycle) OutlinedTextField(offCmd, { offCmd = it }, Modifier.fillMaxWidth(), label = { Text("Off command") }, textStyle = mono,
+                    supportingText = { Text("Leave empty for a one-tap button instead of a switch") })
+                if (cycle) {
+                    OutlinedTextField(statusCmd, { statusCmd = it }, Modifier.fillMaxWidth(), label = { Text("Status command (optional)") },
+                        textStyle = mono, supportingText = { Text("Prints the current value, e.g. settings get …") })
+                } else if (offCmd.isNotBlank()) {
+                    OutlinedTextField(statusCmd, { statusCmd = it }, Modifier.fillMaxWidth(), label = { Text("Status command (optional)") },
+                        textStyle = mono, supportingText = { Text("Reads the real state, e.g. settings get global …") })
+                    if (statusCmd.isNotBlank()) {
+                        OutlinedTextField(onMatch, { onMatch = it }, Modifier.fillMaxWidth(), singleLine = true, textStyle = mono,
+                            label = { Text("It's on when output contains") })
+                    }
+                }
+                Text("Icon", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TileIcon.entries.forEach { i ->
+                        FilterChip(icon == i, { icon = i }, {
+                            M3Icon(painterResource(Toggles.iconRes(i)), i.name, Modifier.size(18.dp))
+                        })
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Show in Quick Settings", Modifier.weight(1f))
+                    Switch(inQs, { inQs = it })
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                val slot = when {
+                    !inQs -> -1
+                    initial.tileSlot >= 0 -> initial.tileSlot
+                    else -> Toggles.freeSlot()
+                }
+                if (inQs && slot < 0) {
+                    Toast.makeText(ctx, "All ${Toggles.TILE_SLOTS} tile slots are in use", Toast.LENGTH_SHORT).show()
+                }
+                val vals = options.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+                val t = if (vals.isNotEmpty()) initial.copy(
+                    title = title.trim(), onCmd = onCmd.trim(), offCmd = "", statusCmd = statusCmd.trim(), onMatch = "",
+                    icon = icon, tileSlot = slot, values = vals, suffix = suffix.trim(),
+                ) else initial.copy(
+                    title = title.trim(), onCmd = onCmd.trim(), offCmd = offCmd.trim(),
+                    statusCmd = if (offCmd.isBlank()) "" else statusCmd.trim(),
+                    onMatch = if (offCmd.isBlank() || statusCmd.isBlank()) "" else onMatch.trim(),
+                    icon = icon, tileSlot = slot, values = emptyList(), suffix = "",
+                )
+                Store.update { c ->
+                    c.copy(toggles = if (c.toggles.any { it.id == t.id }) c.toggles.map { if (it.id == t.id) t else it } else c.toggles + t)
+                }
+                Toggles.syncTiles(ctx)
+                Toggles.updateTile(ctx, t)
+                if (slot >= 0 && initial.tileSlot < 0) offerTile(ctx, t)
+                onDismiss()
+            }, enabled = title.isNotBlank() && onCmd.isNotBlank()) { Text("Save") }
+        },
+        dismissButton = {
+            Row {
+                if (!isNew) TextButton({
+                    Store.update { c ->
+                        c.copy(
+                            toggles = c.toggles.filterNot { it.id == initial.id },
+                            bindings = c.bindings.filterNot { it.action.type == com.pluskey.model.ActionType.TOGGLE && it.action.pkg == initial.id },
+                        )
+                    }
+                    Toggles.syncTiles(ctx)
+                    onDismiss()
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+                TextButton(onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
+
+/** Android 13+: system prompt to drop the tile straight into Quick Settings. */
+private fun offerTile(ctx: Context, t: Toggle) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+    runCatching {
+        ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
+            Toggles.tileComponent(ctx, t.tileSlot), t.title,
+            Icon.createWithResource(ctx, Toggles.iconRes(t.icon)), ctx.mainExecutor,
+        ) { }
+    }
+}

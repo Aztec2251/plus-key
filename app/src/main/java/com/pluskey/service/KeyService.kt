@@ -1,0 +1,207 @@
+package com.pluskey.service
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.app.KeyguardManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Path
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
+import android.media.AudioManager
+import android.os.VibrationEffect
+import android.os.VibratorManager
+import android.provider.MediaStore
+import android.service.notification.NotificationListenerService
+import android.view.KeyEvent
+import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
+import com.pluskey.engine.KeyEngine
+import com.pluskey.engine.KeyHub
+import com.pluskey.model.Action
+import com.pluskey.model.ActionType
+import com.pluskey.model.Binding
+import com.pluskey.model.Gesture
+import com.pluskey.model.KeyConfig
+import com.pluskey.model.Store
+import com.pluskey.shell.ShizukuBridge
+import com.pluskey.toggles.Toggles
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private lateinit var engine: KeyEngine
+    private lateinit var media: Media
+    private lateinit var audio: AudioManager
+    private var mediaJob: Job? = null
+
+    @Volatile private var foreground: String? = null
+    private var ignoredPkgs = setOf<String>()
+    private var launcherPkgs = setOf<String>()
+
+    // Flashlight state is tracked from the system so it stays right if toggled elsewhere.
+    private var torchOn = false
+    private var torchId: String? = null
+    private val torchCallback = object : CameraManager.TorchCallback() {
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (cameraId == torchId) torchOn = enabled
+        }
+    }
+
+    override fun onServiceConnected() {
+        audio = getSystemService(AudioManager::class.java)
+        engine = KeyEngine(this)
+        media = Media(this, this)
+        KeyHub.engine = engine
+        ShizukuBridge.refresh()
+
+        val imes = getSystemService(InputMethodManager::class.java).enabledInputMethodList.map { it.packageName }
+        ignoredPkgs = (imes + "com.android.systemui" + packageName).toSet()
+        launcherPkgs = packageManager.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY,
+        ).map { it.activityInfo.packageName }.toSet()
+
+        val cm = getSystemService(CameraManager::class.java)
+        torchId = cm.cameraIdList.firstOrNull {
+            val ch = cm.getCameraCharacteristics(it)
+            ch.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                ch.get(CameraCharacteristics.LENS_FACING) == CameraCharacteristics.LENS_FACING_BACK
+        }
+        cm.registerTorchCallback(torchCallback, null)
+
+        // Make sure media-session access is bound (needed to see/resume players).
+        runCatching { NotificationListenerService.requestRebind(android.content.ComponentName(this, MediaListener::class.java)) }
+    }
+
+    override fun onDestroy() {
+        KeyHub.engine = null
+        runCatching { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg !in ignoredPkgs) foreground = pkg
+    }
+
+    override fun onInterrupt() {}
+
+    override fun onKeyEvent(event: KeyEvent): Boolean = KeyHub.onKeyEvent(event)
+
+    // ---- KeyEngine.Host / Media.Host ----
+
+    override fun foregroundPkg() = foreground
+
+    override fun perform(binding: Binding) {
+        if (Store.current.vibrate) buzz()
+        run(binding.action)
+    }
+
+    override fun passthrough(key: KeyConfig, gesture: Gesture) {
+        when (key.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                val dir = if (key.keyCode == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+                val steps = when (gesture) { Gesture.HOLD -> 3; Gesture.SINGLE -> 1; else -> gesture.clicks }
+                repeat(steps) {
+                    audio.adjustSuggestedStreamVolume(dir, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
+                }
+            }
+            0 -> Unit
+            else -> {
+                val n = if (gesture == Gesture.HOLD) 1 else gesture.clicks
+                val cmd = (1..n).joinToString(";") {
+                    "input keyevent " + (if (gesture == Gesture.HOLD) "--longpress " else "") + key.keyCode
+                }
+                ShizukuBridge.execAsync(cmd)
+            }
+        }
+    }
+
+    fun launch(pkg: String): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        return start(intent)
+    }
+
+    override fun launchQuiet(pkg: String): Boolean {
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        return start(intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION))
+    }
+
+    override fun goBack() {
+        performGlobalAction(GLOBAL_ACTION_BACK)
+    }
+
+    // ---- actions ----
+
+    fun run(a: Action) {
+        val cfg = Store.current
+        when (a.type) {
+            ActionType.NONE -> Unit
+            ActionType.SMART_MEDIA -> media { smartToggle(cfg.musicPkg, cfg.returnToApp) }
+            ActionType.SPOTIFY -> media { musicAppToggle(a.pkg.ifEmpty { cfg.musicPkg }, cfg.returnToApp) }
+            ActionType.PLAY_PAUSE -> media.key(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            ActionType.NEXT -> media.key(KeyEvent.KEYCODE_MEDIA_NEXT)
+            ActionType.PREVIOUS -> media.key(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            ActionType.VOLUME_UP -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
+            ActionType.VOLUME_DOWN -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            ActionType.MUTE -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
+            ActionType.FLASHLIGHT -> torchId?.let { id ->
+                runCatching { getSystemService(CameraManager::class.java).setTorchMode(id, !torchOn) }
+            }
+            ActionType.CAMERA -> {
+                val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+                start(Intent(if (locked) MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE else MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+            }
+            ActionType.OPEN_APP -> if (a.pkg.isNotEmpty()) launch(a.pkg)
+            ActionType.TAP -> gesture(Path().apply { moveTo(a.x1.toFloat(), a.y1.toFloat()) }, 40)
+            ActionType.SWIPE -> gesture(Path().apply {
+                moveTo(a.x1.toFloat(), a.y1.toFloat()); lineTo(a.x2.toFloat(), a.y2.toFloat())
+            }, a.durationMs.toLong().coerceIn(20, 5000))
+            ActionType.BACK -> performGlobalAction(GLOBAL_ACTION_BACK)
+            ActionType.HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
+            ActionType.RECENTS -> performGlobalAction(GLOBAL_ACTION_RECENTS)
+            ActionType.NOTIFICATIONS -> performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+            ActionType.SCREENSHOT -> performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+            ActionType.LOCK -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+            ActionType.SHELL -> if (a.text.isNotBlank()) ShizukuBridge.execAsync(a.text)
+            ActionType.TOGGLE -> cfg.toggles.firstOrNull { it.id == a.pkg }?.let { t -> scope.launch { Toggles.flip(this@KeyService, t) } }
+        }
+    }
+
+    /** Media actions are serialized: a new press cancels a still-running cold start. */
+    private fun media(block: suspend Media.() -> Unit) {
+        mediaJob?.cancel()
+        mediaJob = scope.launch { media.block() }
+    }
+
+    private fun gesture(path: Path, duration: Long) {
+        val stroke = GestureDescription.StrokeDescription(path, 0, duration)
+        dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), null, null)
+    }
+
+    private fun start(intent: Intent): Boolean {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val ok = runCatching { startActivity(intent) }.isSuccess
+        if (!ok) {
+            // Background-launch fallback through the shell.
+            val c = intent.resolveActivity(packageManager) ?: return false
+            ShizukuBridge.execAsync("am start -n ${c.flattenToShortString()}")
+        }
+        return true
+    }
+
+    private fun buzz() {
+        runCatching {
+            getSystemService(VibratorManager::class.java).defaultVibrator
+                .vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+        }
+    }
+}
