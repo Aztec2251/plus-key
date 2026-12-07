@@ -123,6 +123,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         // Flow triggers (the home screen doesn't count as an app here).
         if (old != null && old !in launcherPkgs) com.pluskey.flow.FlowEngine.emit("t_app_close", mapOf("app" to old))
         if (pkg !in launcherPkgs) com.pluskey.flow.FlowEngine.emit("t_app_open", mapOf("app" to pkg))
+        else com.pluskey.flow.FlowEngine.emit("t_home", mapOf("app" to pkg))
     }
 
     override fun onInterrupt() {}
@@ -132,6 +133,9 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     // ---- KeyEngine.Host / Media.Host ----
 
     override fun foregroundPkg() = foreground
+
+    /** True when the launcher (home screen) is the app in front. */
+    fun homeShowing() = foreground == null || foreground in launcherPkgs
 
     override fun perform(binding: Binding) {
         Haptics.event(this, Haptics.Event.KEY)

@@ -511,8 +511,11 @@ object Blocks {
             desc = "Runs Then if the conditions hold, Else if not.") { b ->
             if (test(b.cond, raw(b, "mode") == "any")) steps(b.then) else steps(b.otherwise)
         }
-        act("f_wait", "Wait", Cat.FLOW, num("sec", "Seconds", "1", "Decimals are fine: 0.25")) { b ->
-            delay((d(b, "sec") * 1000).toLong().coerceAtLeast(0))
+        act("f_wait", "Delay", Cat.FLOW, num("sec", "How long", "1", "Decimals are fine, e.g. 0.25"),
+            choice("unit", "Unit", "s" to "Seconds", "ms" to "Milliseconds", "min" to "Minutes", "h" to "Hours", def = "s"),
+            desc = "Wait / pause for a set time, then carry on.") { b ->
+            val mult = when (raw(b, "unit")) { "ms" -> 1.0; "min" -> 60_000.0; "h" -> 3_600_000.0; else -> 1000.0 }
+            delay((d(b, "sec") * mult).toLong().coerceAtLeast(0))
         }
         act("f_wait_until", "Wait until", Cat.FLOW, choice("mode", "Needs", "all" to "All conditions", "any" to "Any condition"),
             num("timeout", "Give up after (s, 0 = never)", "60"), holds = Holds.WAIT,
@@ -758,6 +761,10 @@ object Blocks {
         }
 
         // =========================== APPS ===========================
+        trig("t_home", "Home screen shown", Cat.APPS, desc = "When you go to the home screen (launcher).")
+        cond("c_home", "Home screen is showing", Cat.APPS, desc = "The launcher is the app in front.") {
+            com.pluskey.service.KeyService.instance?.homeShowing() ?: throw Fail("turn on button access (accessibility) first")
+        }
         trig("t_app_open", "App opened", Cat.APPS, app("App (empty = any)"), desc = "Gives {app}. Needs button access (accessibility).", match = ::appMatch)
         trig("t_app_close", "App closed", Cat.APPS, app("App (empty = any)"), desc = "When you leave the app.", match = ::appMatch)
         trig("t_installed", "App installed / removed", Cat.APPS, choice("state", "When an app is", "installed" to "Installed", "removed" to "Removed"),
