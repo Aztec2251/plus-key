@@ -5,6 +5,9 @@ import com.pluskey.engine.KeyHub
 import com.pluskey.model.Store
 import com.pluskey.shell.ShizukuBridge
 import com.pluskey.toggles.Toggles
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 class App : Application() {
     override fun onCreate() {
@@ -15,6 +18,15 @@ class App : Application() {
         Toggles.init(this)
         com.pluskey.flow.FlowEngine.init(this)
         com.pluskey.toggles.AlarmCharge.schedule(this)
+        // Keep toggle states live: re-watch when toggles change, re-check others on screen on.
+        com.pluskey.flow.FlowEngine.scope.launch {
+            Store.config.map { it.toggles }.distinctUntilChanged().collect { Toggles.watch(this@App) }
+        }
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+                com.pluskey.flow.FlowEngine.scope.launch { Toggles.refreshUnwatched() }
+            }
+        }, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON))
         com.pluskey.toggles.StatusIcon.refreshAll(this)
     }
 }

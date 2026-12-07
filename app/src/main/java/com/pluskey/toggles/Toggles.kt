@@ -12,6 +12,7 @@ import com.pluskey.model.Toggle
 import com.pluskey.shell.ShizukuBridge
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 object Toggles {
     data class Result(val ok: Boolean, val output: String)
@@ -39,6 +40,52 @@ object Toggles {
     }
 
     fun isOn(t: Toggle) = _on.value[t.id] == true
+
+    // ---------- live updates ----------
+
+    private val settingRe = Regex("""^\s*settings\s+get\s+(system|secure|global)\s+(\S+)\s*$""")
+    private val observers = mutableListOf<android.database.ContentObserver>()
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+
+    /**
+     * Toggles whose status command is a plain "settings get …" are watched directly, so the
+     * list, tile and status-bar icon change the moment the setting does (from a flow, the alarm
+     * charge feature, the system's own settings, anything). Other toggles re-check when the
+     * screen turns on.
+     */
+    fun watch(ctx: Context) {
+        val app = ctx.applicationContext
+        observers.forEach { app.contentResolver.unregisterContentObserver(it) }
+        observers.clear()
+        for (t in Store.current.toggles) {
+            val m = settingRe.find(t.statusCmd) ?: continue
+            val (ns, key) = m.destructured
+            val uri = com.pluskey.flow.Watchers.settingsUri(ns, key)
+            val obs = object : android.database.ContentObserver(main) {
+                override fun onChange(selfChange: Boolean) {
+                    val cur = Store.current.toggles.firstOrNull { it.id == t.id } ?: return
+                    val v = com.pluskey.flow.Watchers.readSetting(app, ns, key)
+                    // Some settings can't be read by apps directly: ask through Shizuku instead.
+                    if (v != null) applyStatus(cur, v) else com.pluskey.flow.FlowEngine.scope.launch { refresh(cur) }
+                }
+            }
+            app.contentResolver.registerContentObserver(uri, false, obs)
+            observers += obs
+            // Read it right away too (no Shizuku needed for this).
+            com.pluskey.flow.Watchers.readSetting(app, ns, key)?.let { applyStatus(t, it) }
+        }
+    }
+
+    private fun applyStatus(t: Toggle, out: String) {
+        val v = out.trim()
+        if (t.isCycle) (t.values.firstOrNull { it == v } ?: t.values.firstOrNull { v.contains(it) })?.let { rememberValue(t, it) }
+        else if (t.checkable) { remember(t, v.contains(t.onMatch, ignoreCase = true)); updateTile(app, t) }
+    }
+
+    /** Screen on: re-check toggles that can't be watched directly. */
+    suspend fun refreshUnwatched() {
+        Store.current.toggles.filter { it.statusCmd.isNotBlank() && settingRe.find(it.statusCmd) == null }.forEach { runCatching { refresh(it) } }
+    }
 
     private fun remember(t: Toggle, value: Boolean) {
         val changed = _on.value[t.id] != value
