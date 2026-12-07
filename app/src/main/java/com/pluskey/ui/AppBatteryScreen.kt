@@ -102,6 +102,8 @@ fun AppBatteryScreen() {
 
     fun limited(pkg: String) = modes[pkg]?.values?.any { AppOps.blocked(it) } == true
 
+    Text("Limits per app", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 8.dp))
     Text(
         "Stop apps from keeping the phone awake or working in the background. This goes through Shizuku, no root. " +
             "Blocking wakelocks can break alarms, downloads, music and messaging for that app. " +

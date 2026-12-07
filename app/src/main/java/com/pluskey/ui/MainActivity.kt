@@ -119,8 +119,7 @@ private enum class Page(val label: String, val icon: Int, val about: String = ""
     PLUSKEY("Plus Key", R.drawable.ic_plus, main = true),
     TERMINAL("Terminal", R.drawable.ic_terminal, main = true),
     SETTINGS("Settings", R.drawable.ic_t_settings, "Vibration, music and lock screen"),
-    BATTERY("Battery", R.drawable.ic_t_charging, "Full charge before alarms, idle saver"),
-    APPS("App battery", R.drawable.ic_t_battery, "Wakelocks and background work per app"),
+    BATTERY("Battery", R.drawable.ic_t_charging, "Charging, idle saver, limits per app"),
     BACKUP("Backup", R.drawable.ic_t_download, "Export or import everything"),
     TOOLS("Tools", R.drawable.ic_t_wrench, "Button tester and screen capture"),
 }
@@ -175,8 +174,8 @@ private fun Screen(tick: Int) {
                 Page.BATTERY -> {
                     AlarmChargeCard()
                     IdleSaverCard()
+                    AppBatteryScreen()
                 }
-                Page.APPS -> AppBatteryScreen()
                 Page.BACKUP -> BackupCard()
                 Page.TOOLS -> {
                     ButtonTesterCard()
