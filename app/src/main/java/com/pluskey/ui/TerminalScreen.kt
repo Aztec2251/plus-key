@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,10 +101,14 @@ fun TerminalScreen() {
         Button({ Terminal.run(cmd) }, Modifier.weight(1f), enabled = cmd.isNotBlank() && !busy) { Text("Run") }
         OutlinedButton({ Terminal.cancel() }, Modifier.weight(1f), enabled = busy) { Text("Cancel") }
     }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Stop after", style = MaterialTheme.typography.labelLarge)
+    Text("Stop after", style = MaterialTheme.typography.labelLarge)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf(10 to "10 s", 60 to "1 min", 300 to "5 min", 0 to "Never").forEach { (s, l) ->
-            FilterChip(timeout == s, { Terminal.setTimeout(s) }, { Text(l) })
+            FilterChip(
+                timeout == s, { Terminal.setTimeout(s) },
+                { Text(l, maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                Modifier.weight(1f),
+            )
         }
     }
 

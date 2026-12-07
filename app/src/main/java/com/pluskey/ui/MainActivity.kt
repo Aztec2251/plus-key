@@ -155,7 +155,8 @@ private fun Screen(tick: Int) {
                 }
                 Text(page.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             }
-            SetupCard(tick)
+            // The terminal shows its own shell status line instead.
+            if (page != Page.TERMINAL) SetupCard(tick)
             when (page) {
                 Page.TOGGLES -> TogglesScreen(tick)
                 Page.FLOWS -> FlowsScreen()
