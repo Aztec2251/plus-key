@@ -8,4 +8,6 @@ interface IShellService {
     void startKeyMonitor(IKeyListener listener) = 2;
     void stopKeyMonitor() = 3;
     String inputReport() = 4;
+    String execLong(String cmd, int timeoutSec) = 5;
+    void cancelLong() = 6;
 }

@@ -40,6 +40,77 @@ class ShellService() : IShellService.Stub() {
         return out.toString()
     }
 
+    @Volatile private var longPid: String? = null
+    @Volatile private var longCancelled = false
+
+    /**
+     * Terminal commands: longer timeout, no stdin, output capped so it fits through the binder.
+     * The script records its pid then execs the command in place, so cancel can kill the whole tree.
+     */
+    override fun execLong(cmd: String, timeoutSec: Int): String {
+        val pidFile = "/data/local/tmp/pluskey_term.pid"
+        runCatching { File(pidFile).delete() }
+        val p = ProcessBuilder("sh", "-c", "echo $$ > $pidFile; exec sh -c \"\$1\"", "sh", cmd)
+            .redirectErrorStream(true).start()
+        runCatching { p.outputStream.close() }
+        longCancelled = false
+        longPid = null
+        val out = StringBuilder()
+        val cap = 400_000
+        var truncated = false
+        val reader = thread {
+            runCatching {
+                val r = p.inputStream.bufferedReader()
+                val buf = CharArray(8192)
+                while (true) {
+                    val n = r.read(buf)
+                    if (n < 0) break
+                    synchronized(out) {
+                        if (out.length < cap) out.append(buf, 0, minOf(n, cap - out.length)) else truncated = true
+                    }
+                }
+            }
+        }
+        repeat(20) {
+            if (longPid == null) longPid = runCatching { File(pidFile).readText().trim().ifEmpty { null } }.getOrNull()
+            if (longPid != null || !p.isAlive) return@repeat
+            Thread.sleep(10)
+        }
+        val finished = if (timeoutSec <= 0) { p.waitFor(); true } else p.waitFor(timeoutSec.toLong(), TimeUnit.SECONDS)
+        if (!finished) killLong(p)
+        reader.join(2000)
+        longPid = null
+        val code = when {
+            longCancelled -> 130
+            !finished -> 124
+            else -> p.exitValue()
+        }
+        val note = when {
+            longCancelled -> "\n[cancelled]"
+            !finished -> "\n[stopped after $timeoutSec s]"
+            else -> ""
+        }
+        val text = synchronized(out) { out.toString() }
+        return text + (if (truncated) "\n[output cut off at ${cap / 1000}k characters]" else "") + note + "\n__pk_exit=$code"
+    }
+
+    override fun cancelLong() {
+        longCancelled = true
+        longPid?.let { killTree(it) }
+    }
+
+    private fun killLong(p: java.lang.Process) {
+        longPid?.let { killTree(it) }
+        p.destroyForcibly()
+    }
+
+    private fun killTree(pid: String) {
+        runCatching {
+            ProcessBuilder("sh", "-c", "k() { for c in \$(pgrep -P \$1); do k \$c; done; kill -9 \$1; }; k $pid")
+                .redirectErrorStream(true).start().waitFor(3, TimeUnit.SECONDS)
+        }
+    }
+
     @Synchronized
     override fun startKeyMonitor(listener: IKeyListener) {
         stopKeyMonitor()

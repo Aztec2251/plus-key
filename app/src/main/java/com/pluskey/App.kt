@@ -16,6 +16,7 @@ class App : Application() {
         KeyHub.init(this)
         ShizukuBridge.init(this)
         Toggles.init(this)
+        com.pluskey.shell.Terminal.init(this)
         com.pluskey.flow.FlowEngine.init(this)
         com.pluskey.toggles.AlarmCharge.schedule(this)
         // Keep toggle states live: re-watch when toggles change, re-check others on screen on.

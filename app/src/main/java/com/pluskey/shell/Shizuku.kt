@@ -84,6 +84,16 @@ object ShizukuBridge {
         runCatching { service?.exec(cmd) }.getOrNull()
     }
 
+    /** Terminal: a command that may run for a while. Returns null if Shizuku isn't connected. */
+    suspend fun execLong(cmd: String, timeoutSec: Int): String? = withContext(Dispatchers.IO) {
+        runCatching { service?.execLong(cmd, timeoutSec) }.getOrNull()
+    }
+
+    fun cancelLong() {
+        val s = service ?: return
+        Thread { runCatching { s.cancelLong() } }.start()
+    }
+
     /**
      * Waits for the shell service, e.g. when a Quick Settings tile cold-starts the app process
      * and Shizuku hasn't handed over its binder yet.

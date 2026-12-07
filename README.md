@@ -23,7 +23,8 @@ Each row can be changed from a dropdown. Multi-press window and hold time can be
 - **Flows**: Automate-style automations. Each one has triggers (*When*), optional checks (*Only if*) and blocks (*Do*). Blocks come in 14 categories, and If, Repeat, Wait until and parallel branches can be nested. Text fields accept `{variables}`. Run a flow by hand, from the Plus Key (*Run a flow*), or from a toggle with `@flow Name`.
   Flows can have folders, their own Quick Settings tile or home-screen shortcut, and a history of recent runs. Each block has a **Test this block** button.
 - **Plus Key**: single, double, triple, hold and press-then-hold. Rules can apply only in one app and/or only with the screen off, on the lock screen or unlocked. Includes a quick menu popup.
-- **Settings**: vibration (feel, strength, when to vibrate), music app, lock-screen player apps, backup and restore, the button tester and screen capture.
+- **Terminal**: type or paste shell commands and run them through Shizuku as the ADB shell user. Each result has a Copy button above it, which copies the command, its output and the exit code. Recent commands are remembered, and a command can be stopped or given a time limit.
+- **More** (the round button next to the bar): **Settings** (vibration, music app, lock-screen player apps), **Battery** (full charge before alarms, idle battery saver), **Backup** and **Tools** (button tester, screen capture).
 
 ## Rebuild
 `./gradlew assembleRelease` (needs Android SDK 36, JDK 17+). Tests: `./gradlew testReleaseUnitTest`. Output: `app/build/outputs/apk/release/app-release.apk`.

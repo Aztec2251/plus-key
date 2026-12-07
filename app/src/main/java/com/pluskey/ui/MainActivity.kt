@@ -45,8 +45,32 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.IconButton
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.painterResource
 import com.pluskey.R
@@ -89,47 +113,177 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val tabs = listOf(
-    "Toggles" to R.drawable.ic_t_power,
-    "Flows" to R.drawable.ic_t_flow,
-    "Plus Key" to R.drawable.ic_plus,
-    "Settings" to R.drawable.ic_t_settings,
-)
+private enum class Page(val label: String, val icon: Int, val about: String = "", val main: Boolean = false) {
+    TOGGLES("Toggles", R.drawable.ic_t_power, main = true),
+    FLOWS("Flows", R.drawable.ic_t_flow, main = true),
+    PLUSKEY("Plus Key", R.drawable.ic_plus, main = true),
+    TERMINAL("Terminal", R.drawable.ic_terminal, main = true),
+    SETTINGS("Settings", R.drawable.ic_t_settings, "Vibration, music and lock screen"),
+    BATTERY("Battery", R.drawable.ic_t_charging, "Full charge before alarms, idle saver"),
+    BACKUP("Backup", R.drawable.ic_t_download, "Export or import everything"),
+    TOOLS("Tools", R.drawable.ic_t_wrench, "Button tester and screen capture"),
+}
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Screen(tick: Int) {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    Column(Modifier.safeDrawingPadding()) {
+    var page by rememberSaveable { mutableStateOf(Page.TOGGLES) }
+    var lastMain by rememberSaveable { mutableStateOf(Page.TOGGLES) }
+    var menu by rememberSaveable { mutableStateOf(false) }
+    val scroll = rememberScrollState()
+    fun go(p: Page) {
+        menu = false
+        if (p.main) lastMain = p
+        if (p != page) {
+            page = p
+        }
+    }
+    LaunchedEffect(page) { scroll.scrollTo(0) }
+    BackHandler(menu) { menu = false }
+    BackHandler(!menu && !page.main) { page = lastMain }
+    val keyboard = WindowInsets.isImeVisible
+
+    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
         Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
+            Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(tabs[tab].first, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (!page.main) {
+                    IconButton({ page = lastMain }) { Icon(painterResource(R.drawable.ic_back), "Back") }
+                    Spacer(Modifier.width(4.dp))
+                }
+                Text(page.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+            }
             SetupCard(tick)
-            when (tab) {
-                0 -> TogglesScreen(tick)
-                1 -> FlowsScreen()
-                2 -> {
+            when (page) {
+                Page.TOGGLES -> TogglesScreen(tick)
+                Page.FLOWS -> FlowsScreen()
+                Page.PLUSKEY -> {
                     PlusKeyCard()
                     RulesCard()
                     QuickMenuCard()
                 }
-                else -> {
+                Page.TERMINAL -> TerminalScreen()
+                Page.SETTINGS -> {
                     HapticsCard()
-                    AlarmChargeCard()
-                    IdleSaverCard()
                     MusicCard()
                     LockMediaCard()
-                    BackupCard()
+                }
+                Page.BATTERY -> {
+                    AlarmChargeCard()
+                    IdleSaverCard()
+                }
+                Page.BACKUP -> BackupCard()
+                Page.TOOLS -> {
                     ButtonTesterCard()
                     ScreenCaptureCard()
                 }
             }
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(if (keyboard) 8.dp else 96.dp))
         }
-        NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceVariant) {
-            tabs.forEachIndexed { i, (label, icon) ->
-                NavigationBarItem(tab == i, { tab = i }, { Icon(painterResource(icon), null) }, label = { Text(label) })
+
+        AnimatedVisibility(menu, enter = fadeIn(), exit = fadeOut()) {
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f))
+                    .clickable(remember { MutableInteractionSource() }, null) { menu = false },
+            )
+        }
+        AnimatedVisibility(
+            menu,
+            Modifier.align(Alignment.BottomEnd).padding(start = 40.dp, end = 12.dp, bottom = 96.dp),
+            enter = fadeIn() + scaleIn(initialScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)),
+            exit = fadeOut() + scaleOut(targetScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)),
+        ) {
+            MoreMenu(page) { go(it) }
+        }
+
+        if (!keyboard) Row(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                Modifier.weight(1f).height(68.dp),
+                shape = RoundedCornerShape(50),
+                color = Color(0xFF1C1C22),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                shadowElevation = 8.dp,
+            ) {
+                Row(Modifier.padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Page.entries.filter { it.main }.forEach { p ->
+                        NavPill(p, p == page && !menu, Modifier.weight(1f)) { go(p) }
+                    }
+                }
+            }
+            val active = menu || !page.main
+            Surface(
+                onClick = { menu = !menu },
+                modifier = Modifier.size(68.dp),
+                shape = CircleShape,
+                color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color(0xFF1C1C22),
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+                shadowElevation = 8.dp,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    val rot by animateFloatAsState(if (menu) 90f else 0f, label = "more")
+                    Icon(
+                        painterResource(if (menu) R.drawable.ic_close else R.drawable.ic_more),
+                        "More", Modifier.size(26.dp).rotate(rot),
+                        tint = if (active) MaterialTheme.colorScheme.primary else Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NavPill(p: Page, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val bg by animateColorAsState(
+        if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.22f) else Color.Transparent, label = "pill",
+    )
+    val fg = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.85f)
+    Column(
+        modifier.fillMaxHeight().clip(RoundedCornerShape(50)).background(bg).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        Icon(painterResource(p.icon), null, Modifier.size(22.dp), tint = fg)
+        Text(p.label, color = fg, style = MaterialTheme.typography.labelMedium, maxLines = 1,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+    }
+}
+
+@Composable
+private fun MoreMenu(current: Page, onPick: (Page) -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = Color(0xFF20202A),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+        shadowElevation = 12.dp,
+    ) {
+        Column(Modifier.padding(vertical = 10.dp).width(IntrinsicSize.Max)) {
+            Page.entries.filterNot { it.main }.forEach { p ->
+                val here = p == current
+                Row(
+                    Modifier.fillMaxWidth().clickable { onPick(p) }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        Modifier.size(48.dp).background(
+                            MaterialTheme.colorScheme.primary.copy(alpha = if (here) 0.35f else 0.16f), RoundedCornerShape(14.dp),
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(p.icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text(p.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(p.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
             }
         }
     }
