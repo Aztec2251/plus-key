@@ -102,29 +102,30 @@ class Media(private val ctx: Context, private val host: Host) {
     }
 
     /**
-     * Opens the music app, backs out of it as soon as it's on screen (back, not home, so you
-     * land in the app you were using), and meanwhile: wait (Settings, default 1/2 s), press play, check every 1/4 s,
-     * press again until it's playing.
+     * Cold start, in order:
+     *  1. open the music app
+     *  2. once it's on screen, swipe back from the left edge (with system touch haptics switched
+     *     off for the moment of the swipe, so you don't feel it), so you land where you were
+     *  3. wait (Settings, default 1/2 s), then press play, checking every 1/4 s and pressing
+     *     again until it's playing
      */
-    private suspend fun coldStart(pkg: String, closeAfter: Boolean) = coroutineScope {
+    private suspend fun coldStart(pkg: String, closeAfter: Boolean) {
         val previous = host.foregroundPkg()
-        if (!host.launchQuiet(pkg)) return@coroutineScope
+        if (!host.launchQuiet(pkg)) return
 
-        if (closeAfter && previous != pkg) launch {
-            if (waitFor(3000) { host.foregroundPkg() == pkg }) {
-                delay(150)
-                host.goBack()
-                // Spotify sometimes swaps its splash screen for the main screen; back out once more.
-                delay(700)
-                if (host.foregroundPkg() == pkg) host.goBack()
-            }
+        if (closeAfter && previous != pkg && waitFor(3000) { host.foregroundPkg() == pkg }) {
+            delay(150)
+            quietBackSwipe()
+            // Spotify sometimes swaps its splash screen for the main screen; back out once more.
+            delay(700)
+            if (host.foregroundPkg() == pkg) quietBackSwipe()
         }
 
         delay(com.pluskey.model.Store.current.resumeDelayMs.toLong())
         repeat(16) {
             val c = controllers().firstOrNull { it.packageName == pkg }
             if (c != null) {
-                if (c.isPlaying()) return@coroutineScope
+                if (c.isPlaying()) return
                 c.transportControls.play()
             } else {
                 // No session visible yet: same as the flow's generic play button, plus a direct poke.
@@ -132,8 +133,27 @@ class Media(private val ctx: Context, private val host: Host) {
                 sendMediaButton(pkg, KeyEvent.KEYCODE_MEDIA_PLAY)
             }
             delay(250)
-            if (pkgPlaying(pkg) || (c == null && audio.isMusicActive)) return@coroutineScope
+            if (pkgPlaying(pkg) || (c == null && audio.isMusicActive)) return
         }
+    }
+
+    /**
+     * Back gesture: a swipe in from the left edge, done as one shell command so the system
+     * haptics setting is always put back, even if this is cancelled halfway. Falls back to the
+     * plain Back action without Shizuku.
+     */
+    private suspend fun quietBackSwipe() {
+        if (com.pluskey.shell.ShizukuBridge.state.value != com.pluskey.shell.ShizukuState.READY) {
+            host.goBack()
+            return
+        }
+        val dm = ctx.resources.displayMetrics
+        val y = dm.heightPixels / 2
+        val x2 = (dm.widthPixels * 0.45f).toInt()
+        val cmd = "h=\$(settings get system haptic_feedback_enabled); settings put system haptic_feedback_enabled 0; " +
+            "input swipe 1 $y $x2 $y 120; sleep 0.3; " +
+            "[ \"\$h\" = 0 ] || settings put system haptic_feedback_enabled 1" // was on (or unset): back on
+        if (com.pluskey.shell.ShizukuBridge.exec(cmd) == null) host.goBack()
     }
 
     private suspend fun waitFor(ms: Long, cond: () -> Boolean): Boolean {
