@@ -190,7 +190,25 @@ fun AlarmChargeCard() {
             PercentSlider("How long before", cfg.alarmChargeMinutes, 15..180, " min") { v -> save { it.copy(alarmChargeMinutes = (v / 5) * 5) } }
             SwitchRow("Put the old limit back when the alarm rings", cfg.alarmChargeRestore) { v -> save { it.copy(alarmChargeRestore = v) } }
             val fmt = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault())
-            val alarm = com.pluskey.toggles.AlarmCharge.nextAlarm(ctx)
+            // Live: re-read when the clock app's next alarm changes, and every few seconds
+            // (so it also catches alarms that just rang or were set while the app was closed).
+            var alarm by remember { androidx.compose.runtime.mutableStateOf(com.pluskey.toggles.AlarmCharge.nextAlarm(ctx)) }
+            androidx.compose.runtime.DisposableEffect(Unit) {
+                val r = object : android.content.BroadcastReceiver() {
+                    override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+                        alarm = com.pluskey.toggles.AlarmCharge.nextAlarm(ctx)
+                    }
+                }
+                ctx.registerReceiver(r, android.content.IntentFilter(android.app.AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED),
+                    android.content.Context.RECEIVER_EXPORTED)
+                onDispose { ctx.unregisterReceiver(r) }
+            }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                while (true) {
+                    kotlinx.coroutines.delay(5_000)
+                    alarm = com.pluskey.toggles.AlarmCharge.nextAlarm(ctx)
+                }
+            }
             Text(
                 if (alarm == null) "No alarm set in your clock app."
                 else "Next alarm ${fmt.format(java.util.Date(alarm))} → 100% from ${fmt.format(java.util.Date(alarm - cfg.alarmChargeMinutes * 60_000L))}",
