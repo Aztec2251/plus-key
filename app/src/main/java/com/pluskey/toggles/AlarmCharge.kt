@@ -27,24 +27,49 @@ object AlarmCharge {
     fun nextAlarm(ctx: Context): Long? = ctx.getSystemService(AlarmManager::class.java).nextAlarmClock?.triggerTime
 
     /** When the limit will go to 100 % for the next alarm, or null. */
-    fun plannedAt(ctx: Context): Long? = nextAlarm(ctx)?.let { it - Store.current.alarmChargeMinutes * 60_000L }
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences("alarm_charge", Context.MODE_PRIVATE)
 
+    /** Only alarms that ring between the "from" and "to" hours (default 2:00–10:00) count. */
+    fun qualifies(alarm: Long): Boolean {
+        val c = Store.current
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = alarm }
+        val m = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        val from = c.alarmChargeFrom * 60; val to = c.alarmChargeTo * 60
+        return if (from <= to) m in from until to else m >= from || m < to
+    }
+
+    /**
+     * Works out what should happen now and plans the next step. Called when the next alarm
+     * changes (set, changed, cancelled, rang), the setting changes, and at start-up.
+     */
     fun schedule(ctx: Context) {
         val am = ctx.getSystemService(AlarmManager::class.java)
         am.cancel(pi(ctx, ACTION_FULL))
         val c = Store.current
-        if (!c.alarmCharge) return
-        val alarm = nextAlarm(ctx) ?: return
-        val at = alarm - c.alarmChargeMinutes * 60_000L
+        val p = prefs(ctx)
         val now = System.currentTimeMillis()
-        if (at <= now) {
-            // Already inside the window (alarm set late, or the setting just turned on).
-            val prefs = ctx.getSharedPreferences("alarm_charge", Context.MODE_PRIVATE)
-            if (alarm > now && prefs.getLong("done_for", 0) != alarm) {
-                prefs.edit().putLong("done_for", alarm).apply()
-                apply(ctx, full = true)
+        val alarm = nextAlarm(ctx)?.takeIf { qualifies(it) }
+        val active = p.getLong("active_for", 0) // alarm we raised the limit for, 0 = none
+
+        if (active != 0L && (alarm != active || !c.alarmCharge)) {
+            val rang = now >= active - 60_000
+            val inNewWindow = !rang && c.alarmCharge && alarm != null && now >= alarm - c.alarmChargeMinutes * 60_000L
+            if (inNewWindow) {
+                // Alarm moved to another time that's also within the window: stay at 100 %.
+                p.edit().putLong("active_for", alarm!!).apply()
+                if (c.alarmChargeRestore) set(am, alarm, pi(ctx, ACTION_RESTORE))
+            } else {
+                // The alarm rang, or was cancelled before ringing, or the feature was switched off.
+                am.cancel(pi(ctx, ACTION_RESTORE))
+                p.edit().remove("active_for").apply()
+                if (c.alarmChargeRestore) apply(ctx, full = false, reason = if (rang) "alarm rang" else "alarm cancelled")
             }
-        } else set(am, at, pi(ctx, ACTION_FULL))
+        }
+
+        if (!c.alarmCharge || alarm == null || p.getLong("active_for", 0) == alarm) return
+        val at = alarm - c.alarmChargeMinutes * 60_000L
+        if (at <= now) apply(ctx, full = true, alarm = alarm) // already inside the window
+        else set(am, at, pi(ctx, ACTION_FULL))
     }
 
     private fun set(am: AlarmManager, at: Long, p: PendingIntent) {
@@ -53,34 +78,36 @@ object AlarmCharge {
     }
 
     /** Sets the limit (through the Charge limit toggle if you have one, so its tile updates). */
-    fun apply(ctx: Context, full: Boolean) {
-        val prefs = ctx.getSharedPreferences("alarm_charge", Context.MODE_PRIVATE)
+    private fun apply(ctx: Context, full: Boolean, alarm: Long = 0, reason: String = "") {
+        val p = prefs(ctx)
+        if (full) {
+            p.edit().putLong("active_for", alarm).apply()
+            if (Store.current.alarmChargeRestore) set(ctx.getSystemService(AlarmManager::class.java), alarm, pi(ctx, ACTION_RESTORE))
+        }
         FlowEngine.scope.launch {
             val t = Store.current.toggles.firstOrNull { it.isCycle && it.onCmd.contains(KEY) }
             val value = if (full) {
                 val cur = Toggles.exec("settings get system $KEY").output.trim()
-                if (cur != "100" && cur.toIntOrNull() != null) prefs.edit().putString("previous", cur).apply()
+                if (cur != "100" && cur.toIntOrNull() != null) p.edit().putString("previous", cur).apply()
                 "100"
-            } else prefs.getString("previous", null) ?: return@launch
+            } else p.getString("previous", null) ?: return@launch
             val r = if (t != null) Toggles.setValue(ctx, t, value) else Toggles.exec("settings put system $KEY $value")
-            FlowEngine.log("Charge before alarm", if (r.ok) "charge limit set to $value%" else "couldn't set charge limit: ${r.output}")
-            if (full && r.ok && Store.current.alarmChargeRestore) {
-                nextAlarm(ctx)?.let { set(ctx.getSystemService(AlarmManager::class.java), it, pi(ctx, ACTION_RESTORE)) }
-            }
-            if (!full) prefs.edit().remove("previous").apply()
+            FlowEngine.log("Charge before alarm",
+                (if (r.ok) "charge limit set to $value%" else "couldn't set charge limit: ${r.output}") + if (reason.isNotEmpty()) " ($reason)" else "")
+            if (!full && r.ok) p.edit().remove("previous").apply()
         }
     }
 
     fun onReceive(ctx: Context, action: String?) {
-        when (action) {
-            ACTION_FULL -> if (Store.current.alarmCharge) {
-                nextAlarm(ctx)?.let { ctx.getSharedPreferences("alarm_charge", Context.MODE_PRIVATE).edit().putLong("done_for", it).apply() }
-                apply(ctx, full = true)
+        if (action == ACTION_RESTORE) {
+            // The alarm time came: treat it as rung even if the clock app hasn't moved on yet.
+            val p = prefs(ctx)
+            if (p.getLong("active_for", 0) != 0L) {
+                p.edit().remove("active_for").apply()
+                if (Store.current.alarmChargeRestore) apply(ctx, full = false, reason = "alarm rang")
             }
-            ACTION_RESTORE -> if (Store.current.alarmChargeRestore) apply(ctx, full = false)
-            else -> schedule(ctx) // next alarm changed / phone restarted
         }
-        if (action == ACTION_RESTORE) schedule(ctx)
+        schedule(ctx) // FULL (re-checks the alarm is still there), restore, alarm changed, restart
     }
 }
 

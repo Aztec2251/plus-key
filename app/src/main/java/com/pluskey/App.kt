@@ -24,9 +24,14 @@ class App : Application() {
         }
         registerReceiver(object : android.content.BroadcastReceiver() {
             override fun onReceive(c: android.content.Context, i: android.content.Intent) {
-                com.pluskey.flow.FlowEngine.scope.launch { Toggles.refreshUnwatched() }
+                val on = i.action == android.content.Intent.ACTION_SCREEN_ON
+                com.pluskey.toggles.IdleSaver.onScreen(this@App, on)
+                if (on) com.pluskey.flow.FlowEngine.scope.launch { Toggles.refreshUnwatched() }
             }
-        }, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON))
+        }, android.content.IntentFilter().apply {
+            addAction(android.content.Intent.ACTION_SCREEN_ON)
+            addAction(android.content.Intent.ACTION_SCREEN_OFF)
+        })
         com.pluskey.toggles.StatusIcon.refreshAll(this)
     }
 }

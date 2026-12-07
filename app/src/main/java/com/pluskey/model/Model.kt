@@ -201,6 +201,10 @@ data class Config(
     val alarmChargeMinutes: Int = 60,
     /** …and put the old limit back when the alarm rings. */
     val alarmChargeRestore: Boolean = false,
+    /** Only for alarms ringing from this hour… */
+    val alarmChargeFrom: Int = 2,
+    /** …up to this hour (24 h clock). */
+    val alarmChargeTo: Int = 10,
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }

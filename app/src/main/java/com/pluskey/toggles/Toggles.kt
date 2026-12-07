@@ -121,6 +121,7 @@ object Toggles {
 
     /** In-app switches, used by "@app <name> on|off|status" commands (no Shizuku needed). */
     fun flag(name: String) = prefs.getBoolean("flag_$name", false)
+    fun setFlag(name: String, v: Boolean) = prefs.edit().putBoolean("flag_$name", v).apply()
 
     private fun appCommand(cmd: String): Result? {
         val p = cmd.trim().split(Regex("\\s+"))
@@ -226,6 +227,11 @@ object Toggles {
             title = "Lock screen music full screen", icon = TileIcon.MUSIC,
             onCmd = "@app lockmedia on", offCmd = "@app lockmedia off",
             statusCmd = "@app lockmedia status", onMatch = "on",
+        ),
+        Toggle(
+            title = "Idle battery saver", icon = TileIcon.LEAF,
+            onCmd = "@app idlesaver on", offCmd = "@app idlesaver off",
+            statusCmd = "@app idlesaver status", onMatch = "on",
         ),
         Toggle(
             title = "Hotspot", icon = TileIcon.HOTSPOT,

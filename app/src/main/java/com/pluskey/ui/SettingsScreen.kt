@@ -188,7 +188,9 @@ fun AlarmChargeCard() {
         SwitchRow("Charge limit to 100% before my alarm", cfg.alarmCharge) { v -> save { it.copy(alarmCharge = v) } }
         if (cfg.alarmCharge) {
             PercentSlider("How long before", cfg.alarmChargeMinutes, 15..180, " min") { v -> save { it.copy(alarmChargeMinutes = (v / 5) * 5) } }
-            SwitchRow("Put the old limit back when the alarm rings", cfg.alarmChargeRestore) { v -> save { it.copy(alarmChargeRestore = v) } }
+            PercentSlider("Only alarms from", cfg.alarmChargeFrom, 0..23, ":00") { v -> save { it.copy(alarmChargeFrom = v) } }
+            PercentSlider("Until", cfg.alarmChargeTo, 1..24, ":00") { v -> save { it.copy(alarmChargeTo = v) } }
+            SwitchRow("Put the old limit back when the alarm rings or is cancelled", cfg.alarmChargeRestore) { v -> save { it.copy(alarmChargeRestore = v) } }
             val fmt = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault())
             // Live: re-read when the clock app's next alarm changes, and every few seconds
             // (so it also catches alarms that just rang or were set while the app was closed).
@@ -212,11 +214,27 @@ fun AlarmChargeCard() {
             val next = alarm
             Text(
                 if (next == null) "No alarm set in your clock app."
+                else if (!com.pluskey.toggles.AlarmCharge.qualifies(next))
+                    "Next alarm ${fmt.format(java.util.Date(next))} is outside ${cfg.alarmChargeFrom}:00–${cfg.alarmChargeTo}:00, so nothing changes."
                 else "Next alarm ${fmt.format(java.util.Date(next))} → 100% from ${fmt.format(java.util.Date(next - cfg.alarmChargeMinutes * 60_000L))}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
             )
         }
         Text("Uses your clock app's next alarm. Needs Shizuku.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun IdleSaverCard() {
+    var on by remember { androidx.compose.runtime.mutableStateOf(com.pluskey.toggles.Toggles.flag(com.pluskey.toggles.IdleSaver.FLAG)) }
+    IconSection(R.drawable.ic_t_leaf, "Idle battery saver") {
+        SwitchRow("Battery saver while the screen is off", on) { v ->
+            on = v
+            com.pluskey.toggles.Toggles.setFlag(com.pluskey.toggles.IdleSaver.FLAG, v)
+        }
+        Text("Turns battery saver on the moment the screen goes off and off again when it comes on. " +
+            "If you turned battery saver on yourself, it stays on. Needs Shizuku. Also available as a toggle preset for Quick Settings.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

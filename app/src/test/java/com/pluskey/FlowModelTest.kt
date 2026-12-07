@@ -77,3 +77,17 @@ class FlowModelTest {
         assertEquals(now + 15 * 60_000, Alarms.next(Block(type = "t_interval", p = mapOf("minutes" to "15")), now))
     }
 }
+
+class AlarmWindowTest {
+    private fun at(h: Int, m: Int) = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 8, h, m, 0) }.timeInMillis
+
+    @Test fun defaultWindowIsTwoToTen() {
+        val q = com.pluskey.toggles.AlarmCharge::qualifies
+        assertEquals(true, q(at(2, 0)))
+        assertEquals(true, q(at(7, 30)))
+        assertEquals(true, q(at(9, 59)))
+        assertEquals(false, q(at(10, 0)))
+        assertEquals(false, q(at(1, 59)))
+        assertEquals(false, q(at(14, 0)))
+    }
+}

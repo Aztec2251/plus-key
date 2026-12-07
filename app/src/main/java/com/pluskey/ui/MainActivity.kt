@@ -117,6 +117,7 @@ private fun Screen(tick: Int) {
                 else -> {
                     HapticsCard()
                     AlarmChargeCard()
+                    IdleSaverCard()
                     MusicCard()
                     LockMediaCard()
                     BackupCard()
