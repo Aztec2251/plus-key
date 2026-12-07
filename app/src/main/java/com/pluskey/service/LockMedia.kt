@@ -2,7 +2,6 @@ package com.pluskey.service
 
 import android.app.KeyguardManager
 import android.graphics.Rect
-import android.media.AudioManager
 import android.view.accessibility.AccessibilityNodeInfo
 import com.pluskey.toggles.Toggles
 import kotlinx.coroutines.CoroutineScope
@@ -11,7 +10,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * "Lock screen music full screen": when the screen turns on while locked and music is playing,
+ * "Lock screen music full screen": when the screen turns on while locked and a media player is
+ * showing (playing or paused),
  * get to ColorOS's full-screen (immersive) lock-screen player.
  *
  * Lock-screen states, learned from captures on the OnePlus 15:
@@ -33,13 +33,13 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
         private const val PILL = S + "capsule_item_context_container"
         private const val PILL_TEXT = P + "sub_text"
         private const val PILL_ICON = P + "img_header"
+        private const val PILL_PLAY = P + "lottie_btn"
     }
 
     private enum class State { FULL, PILL, CARD, UNKNOWN }
 
     private var job: Job? = null
     private val keyguard = svc.getSystemService(KeyguardManager::class.java)
-    private val audio = svc.getSystemService(AudioManager::class.java)
 
     fun onScreenOn() {
         if (!Toggles.flag(FLAG)) return
@@ -47,7 +47,8 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
         job = scope.launch { run() }
     }
 
-    private fun stillWanted() = keyguard.isKeyguardLocked && audio.isMusicActive
+    /** Only needs to be locked: a paused player showing on the lock screen counts too. */
+    private fun stillWanted() = keyguard.isKeyguardLocked
 
     private suspend fun run() {
         delay(300)
@@ -62,7 +63,12 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
             if (now != State.UNKNOWN && now == last) {
                 when (now) {
                     State.PILL -> tapPill()
-                    State.CARD -> swipeCardDown()
+                    State.CARD -> {
+                        // Flow timing: swipe, wait 8/32 s, tap the pill.
+                        swipeCardDown()
+                        delay(250)
+                        if (mediaPill() != null) tapPill()
+                    }
                     else -> Unit
                 }
                 actions++
@@ -78,14 +84,14 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
 
     private fun state(): State = when {
         find(IMMERSIVE) != null -> State.FULL
-        find(PILL) != null -> State.PILL
+        mediaPill() != null -> State.PILL
         find(CARD) != null -> State.CARD
         else -> State.UNKNOWN
     }
 
     /** Taps the pill's song title (or art), staying clear of its pause button. */
     private fun tapPill() {
-        val pill = find(PILL) ?: return
+        val pill = mediaPill() ?: return
         val target = visible(pill.findAccessibilityNodeInfosByViewId(PILL_TEXT))
             ?: visible(pill.findAccessibilityNodeInfosByViewId(PILL_ICON))
         val r = Rect().also((target ?: pill)::getBoundsInScreen)
@@ -93,14 +99,28 @@ class LockMedia(private val svc: KeyService, private val scope: CoroutineScope) 
         svc.tap(x, r.exactCenterY())
     }
 
-    /** Swipes down on the music card's top area, which tucks the notification into the pill. */
+    /**
+     * Swipes down across the music card, which tucks the notification into the pill. Path taken
+     * from a drawn guide: starts a little right of centre, ~42% down the card, and ends ~23% of
+     * the screen height lower. Speed ~1000 dp/s.
+     */
     private fun swipeCardDown() {
         val card = find(CARD) ?: return
         val r = Rect().also(card::getBoundsInScreen)
         val dm = svc.resources.displayMetrics
-        val startY = r.top + r.height() * 0.2f
-        val endY = (startY + dm.heightPixels * 0.3f).coerceAtMost(dm.heightPixels * 0.92f)
-        svc.swipe(r.exactCenterX(), startY, r.exactCenterX(), endY, 250)
+        val x1 = r.left + r.width() * 0.62f
+        val y1 = r.top + r.height() * 0.42f
+        val x2 = x1 + r.width() * 0.05f
+        val y2 = (y1 + dm.heightPixels * 0.235f).coerceAtMost(dm.heightPixels * 0.95f)
+        val distanceDp = kotlin.math.hypot(x2 - x1, y2 - y1) / dm.density
+        val ms = distanceDp.toLong().coerceIn(60, 600) // 1000 dp/s => 1 ms per dp
+        svc.swipe(x1, y1, x2, y2, ms)
+    }
+
+    /** The bottom pill, but only when it's a media player (it has the play/pause button). */
+    private fun mediaPill(): AccessibilityNodeInfo? {
+        val pill = find(PILL) ?: return null
+        return pill.takeIf { it.findAccessibilityNodeInfosByViewId(PILL_PLAY).isNotEmpty() }
     }
 
     private fun find(id: String): AccessibilityNodeInfo? {
