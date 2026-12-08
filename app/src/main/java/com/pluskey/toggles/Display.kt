@@ -27,7 +27,8 @@ object AppDisplay {
     private var job: Job? = null
 
     fun onApp(pkg: String) {
-        val rule = Store.current.appDisplay[pkg]?.takeIf { it.refresh != 0 || it.brightness >= 0 }
+        // Refresh rate per app now lives in RefreshRate (OnePlus setting); this handles brightness.
+        val rule = Store.current.appDisplay[pkg]?.takeIf { it.brightness >= 0 }
         if (rule == null && applied == null) return
         if (rule != null && applied == pkg) return
         job?.cancel()
@@ -38,12 +39,6 @@ object AppDisplay {
                 // Save what's there now, once (switching between two rule apps keeps the first save).
                 add("[ -f $SAVE ] || echo \"\$(settings get system peak_refresh_rate) \$(settings get system min_refresh_rate) " +
                     "\$(settings get system screen_brightness_mode) \$(settings get system screen_brightness)\" > $SAVE")
-                when {
-                    rule.refresh == -1 -> { add(Sh.MAX); add(Sh.refresh("\$max")) }
-                    rule.refresh > 0 -> add(Sh.refresh("${rule.refresh}.0"))
-                    else -> add("read p m bm b < $SAVE; ${Sh.restore("system", "peak_refresh_rate", "\$p")}; " +
-                        Sh.restore("system", "min_refresh_rate", "\$m"))
-                }
                 if (rule.brightness >= 0) {
                     add("settings put system screen_brightness_mode 0")
                     add("cmd display set-brightness ${"%.3f".format(java.util.Locale.US, rule.brightness / 100f)}")
@@ -77,16 +72,18 @@ object GamingMode {
         val g = Store.current.gaming
         val cmd = if (enable) buildList {
             add("[ -f $SAVE ] || echo \"\$(settings get global zen_mode) \$(settings get system peak_refresh_rate) " +
-                "\$(settings get system min_refresh_rate)\" > $SAVE")
+                "\$(settings get system min_refresh_rate) \$(settings get secure oplus_customize_screen_refresh_rate)\" > $SAVE")
             if (g.dnd) add("cmd notification set_dnd priority")
-            if (g.maxRefresh) { add(Sh.MAX); add(Sh.refresh("\$max")) }
+            if (g.maxRefresh) add(RefreshRate.command(Store.current.refresh.high))
             if (g.clearBackground) add("am kill-all")
         }.joinToString("\n") else
-            "if [ -f $SAVE ]; then read z p m < $SAVE; " +
+            "if [ -f $SAVE ]; then read z p m o < $SAVE; " +
+                "${Sh.restore("secure", "oplus_customize_screen_refresh_rate", "\$o")}; " +
                 (if (g.dnd) "[ \"\$z\" = 0 ] && cmd notification set_dnd off; " else "") +
                 "${Sh.restore("system", "peak_refresh_rate", "\$p")}; ${Sh.restore("system", "min_refresh_rate", "\$m")}; rm $SAVE; fi"
         val r = Toggles.exec(cmd)
         if (r.ok) Toggles.setFlag(FLAG, enable)
+        RefreshRate.reset()
         return Toggles.Result(r.ok, if (r.ok) (if (enable) "on" else "off") else r.output)
     }
 }

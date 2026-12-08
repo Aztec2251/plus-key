@@ -59,7 +59,6 @@ fun GamingCard() {
     }
 }
 
-private val refreshOptions = listOf(0 to "Normal", 60 to "60 Hz", 90 to "90 Hz", 120 to "120 Hz", -1 to "Highest")
 
 @Composable
 fun AppDisplayCard() {
@@ -70,22 +69,19 @@ fun AppDisplayCard() {
     fun set(pkg: String, r: AppDisplayRule?) =
         Store.update { c -> c.copy(appDisplay = if (r == null) c.appDisplay - pkg else c.appDisplay + (pkg to r)) }
 
-    IconSection(R.drawable.ic_t_sun, "Per-app refresh rate & brightness") {
-        Text("While one of these apps is open, the screen uses its settings; leaving it puts yours back. Needs Shizuku.",
+    IconSection(R.drawable.ic_t_sun, "Per-app brightness") {
+        Text("While one of these apps is open, the screen uses its brightness; leaving it puts yours back. Needs Shizuku. " +
+            "Refresh rate per app is on its own page: More → Refresh rate.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         cfg.appDisplay.forEach { (pkg, r) ->
             Row(Modifier.fillMaxWidth().clickable { open = if (open == pkg) null else pkg }.padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(Apps.label(ctx, pkg), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                val parts = listOfNotNull(refreshOptions.firstOrNull { it.first == r.refresh && r.refresh != 0 }?.second,
-                    if (r.brightness >= 0) "${r.brightness}% bright" else null)
+                val parts = listOfNotNull(if (r.brightness >= 0) "${r.brightness}% bright" else null)
                 Text(parts.joinToString(" · ").ifEmpty { "No changes" } + if (open == pkg) "  ▴" else "  ▾",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (open == pkg) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    refreshOptions.forEach { (hz, l) -> FilterChip(r.refresh == hz, { set(pkg, r.copy(refresh = hz)) }, { Text(l) }) }
-                }
                 SwitchRow("Set brightness", r.brightness >= 0) { v -> set(pkg, r.copy(brightness = if (v) 60 else -1)) }
                 if (r.brightness >= 0) PercentSlider("Brightness", r.brightness, 0..100, "%") { v -> set(pkg, r.copy(brightness = v)) }
                 TextButton({ set(pkg, null); open = null }) { Text("Remove", color = MaterialTheme.colorScheme.error) }
@@ -95,6 +91,6 @@ fun AppDisplayCard() {
     }
     if (picking) AppPickerDialog("Settings for…", onPick = { p ->
         picking = false
-        if (p != null) { set(p, cfg.appDisplay[p] ?: AppDisplayRule(refresh = -1)); open = p }
+        if (p != null) { set(p, cfg.appDisplay[p] ?: AppDisplayRule(brightness = 60)); open = p }
     }, onDismiss = { picking = false })
 }

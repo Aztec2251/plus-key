@@ -114,6 +114,7 @@ private enum class Page(val label: String, val icon: Int, val about: String = ""
     SETTINGS("Settings", R.drawable.ic_t_settings, "Vibration, music and lock screen"),
     LOOK("Look", R.drawable.ic_t_palette, "Colors, background picture, panels"),
     BATTERY("Battery", R.drawable.ic_t_charging, "Charging, idle saver, limits per app"),
+    REFRESH("Refresh rate", R.drawable.ic_t_monitor, "60 Hz or high, per app and for system UI"),
     BACKUP("Backup", R.drawable.ic_t_download, "Export or import everything"),
     TOOLS("Tools", R.drawable.ic_t_wrench, "Button tester and screen capture"),
 }
@@ -180,6 +181,7 @@ private fun Screen(tick: Int) {
                     AppBatteryScreen()
                 }
                 Page.BACKUP -> BackupCard()
+                Page.REFRESH -> RefreshScreen()
                 Page.TOOLS -> {
                     CrashCard()
                     ButtonTesterCard()

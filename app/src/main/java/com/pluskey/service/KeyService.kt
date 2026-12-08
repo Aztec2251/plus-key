@@ -118,7 +118,11 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         when (event.eventType) {
-            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> event.packageName?.toString()?.let(::setForeground)
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                event.packageName?.toString()?.let(::setForeground)
+                windowCheck.removeCallbacks(checkTopWindow)
+                windowCheck.postDelayed(checkTopWindow, 150)
+            }
             // An app can close without the screen behind it announcing itself (e.g. after a
             // force stop), so re-check which app window is actually on top, once things settle.
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
@@ -134,6 +138,24 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }?.root?.packageName?.toString()
         }.getOrNull()
         if (top != null) setForeground(top)
+        refreshForTop()
+    }
+
+    /** Per-app refresh rate: the notification shade / lock screen and home screens count as system UI. */
+    private fun refreshForTop() {
+        if (!Store.current.refresh.enabled) return
+        val screenH = resources.displayMetrics.heightPixels
+        val shade = runCatching {
+            windows.any { w ->
+                w.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM && run {
+                    val r = android.graphics.Rect(); w.getBoundsInScreen(r)
+                    r.height() > screenH / 2 && w.root?.packageName == com.pluskey.toggles.RefreshRate.SYSTEMUI
+                }
+            }
+        }.getOrDefault(false)
+        val fg = foreground ?: return
+        if (shade) com.pluskey.toggles.RefreshRate.onWindow(com.pluskey.toggles.RefreshRate.SYSTEMUI, true)
+        else com.pluskey.toggles.RefreshRate.onWindow(fg, fg in launcherPkgs)
     }
 
     private fun setForeground(pkg: String) {

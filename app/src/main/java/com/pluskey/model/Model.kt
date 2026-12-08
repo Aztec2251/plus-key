@@ -376,6 +376,7 @@ data class Config(
     /** Per-app refresh rate / brightness, by package. */
     val appDisplay: Map<String, AppDisplayRule> = emptyMap(),
     val gaming: Gaming = Gaming(),
+    val refresh: RefreshConfig = RefreshConfig(),
     /** Saved Terminal scripts (also usable as button actions). */
     val scripts: List<Script> = emptyList(),
     /** Home screen widget buttons (empty = first four toggles). */
@@ -480,3 +481,18 @@ data class Gaming(
 
 @Serializable
 data class Script(val id: String = UUID.randomUUID().toString(), val name: String, val cmd: String)
+
+/**
+ * Per-app refresh rate (OnePlus). Rates are 60 or [high]; 0 = leave the screen as it is.
+ * [apps]: package -> rate. [others]: every app without its own rate. [systemOn]: system UI
+ * (notification shade, lock screen) and home screens use [systemRate] instead.
+ */
+@Serializable
+data class RefreshConfig(
+    val enabled: Boolean = false,
+    val apps: Map<String, Int> = emptyMap(),
+    val others: Int = 0,
+    val systemOn: Boolean = false,
+    val systemRate: Int = 60,
+    val high: Int = 165,
+)
