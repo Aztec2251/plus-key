@@ -334,16 +334,23 @@ fun BatteryDashboard() {
     }, { m ->
         Tile("Battery health", m, { open = "health" }) {
             val design = BatteryTracker.designMah()
-            val full = remember(tick / 20) { BatteryTracker.estimatedFullMah() }
+            val measured by BatteryTracker.measurements.collectAsState()
+            val full = remember(measured) { BatteryTracker.estimatedFullMah() }
+            val now = remember(tick) { BatteryTracker.measuringNow() }
             if (full == null) {
                 Big("—", color = MaterialTheme.colorScheme.onSurface)
-                Small("Needs a little history first")
+                Small(when {
+                    now != null -> "Measuring this charge: ~$now mAh so far"
+                    session.charging && !session.broken -> "Measuring this charge… +${session.measuredSteps}% so far"
+                    else -> "Not measured yet. Charge by 20% or more and PlusKey measures it."
+                })
             } else {
                 val hp = (full * 100 / design).coerceAtMost(100)
                 Big("$hp", "%", color = MaterialTheme.colorScheme.onSurface)
                 LinearProgressIndicator({ full.toFloat() / design }, Modifier.fillMaxWidth().height(8.dp).clip(CircleShape))
                 Small("$full of $design mAh")
-                Small(when { hp >= 85 -> "Good"; hp >= 70 -> "Fair"; else -> "Worn" } + " · estimated", MaterialTheme.colorScheme.onSurface)
+                Small(when { hp >= 85 -> "Good"; hp >= 70 -> "Fair"; else -> "Worn" } +
+                    " · measured over ${measured.size} charge" + (if (measured.size == 1) "" else "s"), MaterialTheme.colorScheme.onSurface)
             }
             BatteryTracker.cycles()?.let { Small("$it charge cycles") }
         }
@@ -519,14 +526,46 @@ private fun HealthDetail() {
     var chip by remember { mutableStateOf<BatteryTracker.Chip?>(null) }
     LaunchedEffect(Unit) { chip = withContext(Dispatchers.IO) { runCatching { BatteryTracker.chip() }.getOrNull() } }
     val design = BatteryTracker.designMah()
+    val measured by BatteryTracker.measurements.collectAsState()
+    val tick by BatteryTracker.tick.collectAsState()
+    val session by BatteryTracker.session.collectAsState()
     val full = BatteryTracker.estimatedFullMah()
-    DetailTitle("Battery health", "How much charge the battery holds now compared with new.")
+    val now = remember(tick) { BatteryTracker.measuringNow() }
+    DetailTitle("Battery health", "How much charge the battery holds now compared with new, measured by PlusKey.")
     TwoUp({ m ->
-        Tile("Estimated now", m) {
+        Tile("Measured capacity", m) {
             Big(full?.toString() ?: "—", "mAh")
-            Small(full?.let { "${(it * 100 / design).coerceAtMost(100)}% of design" } ?: "Needs a little history first")
+            Small(full?.let { "${(it * 100 / design).coerceAtMost(100)}% of design" } ?: "Not measured yet")
         }
-    }, { m -> Tile("Design", m) { Big("$design", "mAh"); Small(if (cfg.battery.designMah > 0) "Your setting" else "From the phone") } })
+    }, { m -> Tile("Design", m) { Big("$design", "mAh"); Small(if (cfg.battery.designMah > 0) "Your setting" else "From the phone's specs") } })
+    Tile("How it's measured", Modifier.fillMaxWidth()) {
+        Small("While you charge, PlusKey reads the current going into the battery every 20 seconds and adds it up " +
+            "(mA × time = mAh). Between two whole-% steps the battery took exactly that share of its capacity, so: " +
+            "capacity = mAh added ÷ % gained × 100. It only counts between 5% and 95%, and only charges of 20% or more.",
+            MaterialTheme.colorScheme.onSurface)
+        Small(when {
+            session.charging && session.broken -> "This charge can't be used: PlusKey missed readings for over 10 minutes."
+            session.charging && now != null -> "This charge so far: ~$now mAh over ${session.measuredSteps}% (needs 20%)."
+            session.charging -> "This charge: +${session.measuredSteps}% measured so far (needs 20%)."
+            else -> "Next measurement starts when you plug in."
+        }, MaterialTheme.colorScheme.primary)
+    }
+    if (measured.isNotEmpty()) Tile("Measurements", Modifier.fillMaxWidth()) {
+        val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
+        measured.reversed().forEach { m ->
+            Row {
+                Text(fmt.format(java.util.Date(m.t)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text("${m.from}→${m.to}%  ·  ${m.mah} mAh", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            }
+        }
+        Small("The figure shown is the middle one, so a single odd charge doesn't throw it off.")
+    }
+    BatteryTracker.phoneFigureMah()?.let { p ->
+        Tile("For comparison: the phone's own figure", Modifier.fillMaxWidth()) {
+            Small("The charge the phone reports, divided by the % it shows, comes to about $p mAh. That's the phone's " +
+                "estimate, not PlusKey's measurement.", MaterialTheme.colorScheme.onSurface)
+        }
+    }
     Tile("From the battery chip", Modifier.fillMaxWidth()) {
         val c = chip
         if (c == null) Small("Reading through Shizuku…")
@@ -545,7 +584,6 @@ private fun HealthDetail() {
             Store.update { it.copy(battery = it.battery.copy(flipCurrent = v)) }
         }
     }
-    Small("The estimate divides the charge the phone reports by the % it shows, across many readings. It gets steadier the longer PlusKey has been recording.")
 }
 
 @Composable

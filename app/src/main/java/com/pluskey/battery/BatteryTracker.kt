@@ -41,7 +41,18 @@ data class Session(
     val charging: Boolean = false,
     /** For a charging session: % and mAh added. */
     val gained: Int = 0, val gainedMah: Int = 0,
+    /**
+     * Capacity measuring while charging: mAh that went into the battery, added up from the current over time,
+     * and where the battery crossed its first and latest whole-% steps.
+     */
+    val integ: Double = 0.0,
+    val firstLevel: Int = -1, val firstInteg: Double = 0.0,
+    val lastLevel: Int = -1, val lastInteg: Double = 0.0,
+    /** A gap in the readings too long to add up honestly; this session can't be used for measuring. */
+    val broken: Boolean = false,
 ) {
+    /** % measured so far (whole steps). */
+    val measuredSteps get() = if (firstLevel < 0) 0 else lastLevel - firstLevel
     val totalMs get() = onMs + offMs
     val totalUse get() = onUse + offUse
     val totalMah get() = onMah + offMah
@@ -86,7 +97,8 @@ object BatteryTracker {
         job = FlowEngine.scope.launch {
             while (true) {
                 record()
-                delay(if (screenOn) 30_000 else 120_000)
+                // While charging, readings every 20 s so the capacity measurement stays accurate.
+                delay(if (session.value.charging) 20_000 else if (screenOn) 30_000 else 120_000)
             }
         }
     }
@@ -153,18 +165,21 @@ object BatteryTracker {
         var cur = session.value
         // Plugging in or unplugging starts a new session; the old one is kept as "last session".
         if (a.plugged != b.plugged || cur.startLevel < 0) {
+            if (cur.charging) finishMeasuring(cur)
             if (cur.startLevel >= 0 && cur.totalMs > 60_000) lastSession.value = cur
             cur = Session(start = b.t, startLevel = b.level, charging = b.plugged)
             session.value = cur
             return
         }
         val dt = (b.real - a.real).coerceAtLeast(0)
-        if (dt > 6 * 3600_000L) return // a gap this long (PlusKey wasn't running) can't be split honestly
+        if (cur.charging && dt > 10 * 60_000L) cur = cur.copy(broken = true)
+        if (dt > 6 * 3600_000L) { session.value = cur; return } // a gap this long (PlusKey wasn't running) can't be split honestly
         val up = (b.up - a.up).coerceIn(0, dt)
         val dMah = if (a.charge > 0 && b.charge > 0) a.charge - b.charge else 0
         val full = fullMah()
         // Prefer the charge counter for finer steps; fall back to the 1% level.
         val dUse = if (a.charge > 0 && b.charge > 0 && full > 0) dMah * 10_000 / full else (a.level - b.level) * 100
+        if (cur.charging) cur = measure(cur, a, b, dt)
         session.value = if (cur.charging) cur.copy(
             onMs = cur.onMs + if (a.screen) dt else 0, offMs = cur.offMs + if (!a.screen) dt else 0,
             gained = cur.gained + (-dUse).coerceAtLeast(0), gainedMah = cur.gainedMah + (-dMah).coerceAtLeast(0),
@@ -184,16 +199,62 @@ object BatteryTracker {
     /* ---------- health ---------- */
 
     /**
-     * The battery's real capacity now, estimated from the charge counter: the mAh it reports divided by the %
-     * it's at, averaged over recent readings above 20%. Null when the phone doesn't report a charge counter.
+     * Measuring the battery's real capacity, the honest way: while it charges, the current going in is added up
+     * over time (mA × hours = mAh). Between two whole-% steps the battery took exactly that many % of its
+     * capacity, so capacity = mAh added ÷ % gained × 100. Only the stretch between whole-% steps is used (so a
+     * half-finished % at either end doesn't skew it), only between 5% and 95% (phones stretch the % near full
+     * and empty), and only charges of 20% or more.
      */
-    fun estimatedFullMah(): Int? {
-        val r = history().filter { it.charge > 0 && it.level in 20..100 }.takeLast(400).map { it.charge * 100.0 / it.level }
-        if (r.size < 3) return null
-        return r.sorted()[r.size / 2].toInt()
+    @Serializable
+    data class Measurement(val t: Long, val mah: Int, val from: Int, val to: Int)
+
+    val measurements = MutableStateFlow<List<Measurement>>(emptyList())
+
+    private fun measure(s: Session, a: Sample, b: Sample, dt: Long): Session {
+        if (s.broken || a.mA <= 0 && b.mA <= 0) return s
+        // Average of the two readings over the time between them.
+        val integ = s.integ + (a.mA.coerceAtLeast(0) + b.mA.coerceAtLeast(0)) / 2.0 * dt / 3_600_000.0
+        var n = s.copy(integ = integ)
+        if (b.level != a.level && b.level in 5..95) {
+            n = if (n.firstLevel < 0) n.copy(firstLevel = b.level, firstInteg = integ, lastLevel = b.level, lastInteg = integ)
+            else n.copy(lastLevel = b.level, lastInteg = integ)
+        }
+        return n
     }
 
-    fun fullMah() = estimatedFullMah() ?: designMah()
+    private fun finishMeasuring(s: Session) {
+        val steps = s.measuredSteps
+        if (s.broken || steps < 20) return
+        val mah = ((s.lastInteg - s.firstInteg) * 100 / steps).toInt()
+        // Throw out anything wildly off (a phone reporting current in odd units, say).
+        if (mah !in designMah() / 3..designMah() * 3 / 2) return
+        measurements.value = (measurements.value + Measurement(System.currentTimeMillis(), mah, s.firstLevel, s.lastLevel)).takeLast(12)
+        saveMeasurements()
+    }
+
+    /** The live estimate from the charge happening now, once it has covered at least 10%. */
+    fun measuringNow(): Int? {
+        val s = session.value
+        if (!s.charging || s.broken || s.measuredSteps < 10) return null
+        return ((s.lastInteg - s.firstInteg) * 100 / s.measuredSteps).toInt()
+    }
+
+    /** The battery's measured capacity: the median of recent measurements. Null until one charge has been measured. */
+    fun estimatedFullMah(): Int? {
+        val m = measurements.value.map { it.mah }.sorted()
+        return if (m.isEmpty()) null else m[m.size / 2]
+    }
+
+    /** What the phone's own charge counter implies (it reports mAh left; divided by the % shown). Not a measurement. */
+    fun phoneFigureMah(): Int? {
+        val r = history().filter { it.charge > 0 && it.level in 20..100 }.takeLast(200).map { it.charge * 100.0 / it.level }
+        return if (r.size < 3) null else r.sorted()[r.size / 2].toInt()
+    }
+
+    private val measureFile get() = File(app.filesDir, "battery_capacity.json")
+    private fun saveMeasurements() = runCatching { measureFile.writeText(json.encodeToString(measurements.value)) }
+
+    fun fullMah() = estimatedFullMah() ?: phoneFigureMah() ?: designMah()
 
     /** Raw numbers from the battery chip, read through Shizuku (null fields: this phone doesn't share them). */
     data class Chip(val fullMah: Int?, val designMah: Int?, val cycles: Int?)
@@ -299,9 +360,9 @@ object BatteryTracker {
         val n = android.app.Notification.Builder(app, ch).setSmallIcon(R.drawable.ic_launcher_mono)
             .setContentTitle(title).setContentText(text).setStyle(android.app.Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
-            .apply { open?.let { setContentIntent(android.app.PendingIntent.getActivity(app, 7300 + id, it, android.app.PendingIntent.FLAG_IMMUTABLE)) } }
+            .apply { open?.let { setContentIntent(android.app.PendingIntent.getActivity(app, 7400 + id, it, android.app.PendingIntent.FLAG_IMMUTABLE)) } }
             .build()
-        runCatching { nm.notify(7300 + id, n) }
+        runCatching { nm.notify(7400 + id, n) }
     }
 
     /* ---------- storage ---------- */
@@ -323,6 +384,7 @@ object BatteryTracker {
             val shift = samples.last().real - now + 1
             for (k in samples.indices) samples[k] = samples[k].copy(real = samples[k].real - shift, up = samples[k].up - shift)
         }
+        runCatching { measurements.value = json.decodeFromString(measureFile.readText()) }
         runCatching {
             val (a, b) = json.decodeFromString<Pair<Session, Session?>>(sessionFile.readText())
             session.value = a; lastSession.value = b
