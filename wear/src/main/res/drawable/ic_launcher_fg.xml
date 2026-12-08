@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- soft glow: wide, faint strokes under the ring -->
+    <path android:pathData="M54,30a13,13 0,0 1,13 13v22a13,13 0,0 1,-13 13a13,13 0,0 1,-13 -13v-22a13,13 0,0 1,13 -13z" android:fillColor="#00000000" android:strokeColor="#FF3F2C" android:strokeAlpha="0.035" android:strokeWidth="17" />
+    <path android:pathData="M54,30a13,13 0,0 1,13 13v22a13,13 0,0 1,-13 13a13,13 0,0 1,-13 -13v-22a13,13 0,0 1,13 -13z" android:fillColor="#00000000" android:strokeColor="#FF3F2C" android:strokeAlpha="0.05" android:strokeWidth="14.5" />
+    <path android:pathData="M54,30a13,13 0,0 1,13 13v22a13,13 0,0 1,-13 13a13,13 0,0 1,-13 -13v-22a13,13 0,0 1,13 -13z" android:fillColor="#00000000" android:strokeColor="#FF3F2C" android:strokeAlpha="0.08" android:strokeWidth="12" />
+    <path android:pathData="M54,30a13,13 0,0 1,13 13v22a13,13 0,0 1,-13 13a13,13 0,0 1,-13 -13v-22a13,13 0,0 1,13 -13z" android:fillColor="#00000000" android:strokeColor="#FF3F2C" android:strokeAlpha="0.14" android:strokeWidth="10" />
+    <!-- the ring -->
+    <path android:pathData="M54,30a13,13 0,0 1,13 13v22a13,13 0,0 1,-13 13a13,13 0,0 1,-13 -13v-22a13,13 0,0 1,13 -13z" android:fillColor="#00000000" android:strokeWidth="7.5">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="41" android:startY="30" android:endX="67" android:endY="78">
+                <item android:offset="0.0" android:color="#FFEE4B3C" />
+                <item android:offset="0.5" android:color="#FFA8412F" />
+                <item android:offset="1.0" android:color="#FFE8493A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <path android:pathData="M54,48.5V59.5M48.5,54H59.5" android:strokeColor="#FFEE4B3C" android:strokeWidth="4" android:strokeLineCap="round" />
+</vector>
