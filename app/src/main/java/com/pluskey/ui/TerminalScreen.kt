@@ -86,7 +86,7 @@ fun TerminalScreen() {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).background(if (ready) Color(0xFF4CD07D) else Color(0xFFFFB020), CircleShape))
         Spacer(Modifier.width(8.dp))
-        Text(if (ready) "Shell: connected (runs as ADB shell)" else "Shell: Shizuku not connected",
+        Text(if (ready) "Connected (ADB shell)" else "Shizuku not connected",
             style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         // Small switch between the shell and the live log, so the log stays out of the way.
         TextButton({ logcat = !logcat }) { Text(if (logcat) "Shell" else "Logcat", style = MaterialTheme.typography.labelLarge) }
@@ -135,11 +135,11 @@ fun TerminalScreen() {
     val drawers = listOf("Recent", "Saved", "Scripts", "Handy", "More")
     val scripts = com.pluskey.model.Store.config.collectAsState().value.scripts
     var naming by remember { mutableStateOf(false) }
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    // Chips keep their natural width and the row scrolls sideways if needed, so names are never cut off.
+    Row(Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         drawers.forEachIndexed { i, l ->
-            FilterChip(drawer == i, { drawer = if (drawer == i) -1 else i },
-                { Text(l, maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
-                Modifier.weight(1f))
+            FilterChip(drawer == i, { drawer = if (drawer == i) -1 else i }, { Text(l, maxLines = 1, softWrap = false) })
         }
     }
     @Composable
