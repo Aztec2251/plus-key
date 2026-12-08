@@ -120,6 +120,58 @@ fun describe(ctx: Context, a: Action): String = when (a.type) {
     else -> a.type.label
 }
 
+/** Icon for an action: the app's own icon for apps, the toggle's icon for toggles. */
+fun actionIcon(a: Action): String {
+    val cfg = com.pluskey.model.Store.current
+    fun r(id: Int) = "res:$id"
+    return when (a.type) {
+        ActionType.OPEN_APP -> if (a.pkg.isNotEmpty()) "app:${a.pkg}" else r(com.pluskey.R.drawable.ic_t_home)
+        ActionType.SPOTIFY -> "app:" + a.pkg.ifEmpty { cfg.musicPkg }
+        ActionType.SMART_MEDIA, ActionType.PLAY_PAUSE, ActionType.NEXT, ActionType.PREVIOUS -> r(com.pluskey.R.drawable.ic_t_music)
+        ActionType.FLASHLIGHT -> r(com.pluskey.R.drawable.ic_t_flashlight)
+        ActionType.CAMERA -> r(com.pluskey.R.drawable.ic_t_camera)
+        ActionType.VOLUME_UP, ActionType.VOLUME_DOWN -> r(com.pluskey.R.drawable.ic_t_volume)
+        ActionType.MUTE -> r(com.pluskey.R.drawable.ic_t_volume_off)
+        ActionType.TAP, ActionType.SWIPE -> r(com.pluskey.R.drawable.ic_t_monitor)
+        ActionType.BACK, ActionType.HOME, ActionType.RECENTS -> r(com.pluskey.R.drawable.ic_t_home)
+        ActionType.NOTIFICATIONS -> r(com.pluskey.R.drawable.ic_t_bell)
+        ActionType.SCREENSHOT -> r(com.pluskey.R.drawable.ic_t_image)
+        ActionType.LOCK -> r(com.pluskey.R.drawable.ic_t_lock)
+        ActionType.SHELL -> r(com.pluskey.R.drawable.ic_t_code)
+        ActionType.TOGGLE -> cfg.toggles.firstOrNull { it.id == a.pkg }
+            ?.let { r(it.iconFor(com.pluskey.toggles.Toggles.isOn(it)).res) } ?: r(com.pluskey.R.drawable.ic_t_power)
+        ActionType.RUN_FLOW -> r(com.pluskey.R.drawable.ic_t_flow)
+        ActionType.QUICK_MENU -> r(com.pluskey.R.drawable.ic_more)
+        ActionType.RINGER_CYCLE, ActionType.RINGER_SOUND -> r(com.pluskey.R.drawable.ic_t_bell)
+        ActionType.RINGER_VIBRATE -> r(com.pluskey.R.drawable.ic_t_vibration)
+        ActionType.RINGER_SILENT -> r(com.pluskey.R.drawable.ic_t_bell_off)
+        ActionType.NONE -> ""
+    }
+}
+
+/** Short label for the quick menu, plus a live second line (toggle state, ringer mode…). */
+fun quickLabel(ctx: Context, a: Action): Pair<String, String> {
+    val cfg = com.pluskey.model.Store.current
+    return when (a.type) {
+        ActionType.OPEN_APP -> Apps.label(ctx, a.pkg) to ""
+        ActionType.SPOTIFY -> Apps.label(ctx, a.pkg.ifEmpty { cfg.musicPkg }) to "Play / pause"
+        ActionType.TOGGLE -> cfg.toggles.firstOrNull { it.id == a.pkg }?.let { t ->
+            t.title to when {
+                t.isCycle -> com.pluskey.toggles.Toggles.value.value[t.id]?.let { it + t.suffix } ?: ""
+                t.oneShot -> ""
+                else -> if (com.pluskey.toggles.Toggles.isOn(t)) "On" else "Off"
+            }
+        } ?: ("Toggle" to "")
+        ActionType.RUN_FLOW -> (cfg.flows.firstOrNull { it.id == a.pkg }?.name ?: "Flow") to
+            (if (a.pkg in com.pluskey.flow.FlowEngine.running.value) "Running" else "")
+        ActionType.RINGER_CYCLE -> "Ringer" to when (ctx.getSystemService(android.media.AudioManager::class.java).ringerMode) {
+            android.media.AudioManager.RINGER_MODE_NORMAL -> "Sound"; android.media.AudioManager.RINGER_MODE_VIBRATE -> "Vibrate"; else -> "Silent"
+        }
+        ActionType.FLASHLIGHT -> "Flashlight" to ""
+        else -> describe(ctx, a) to ""
+    }
+}
+
 /** Button showing the current action; tapping it opens presets first, then everything else. */
 @Composable
 fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Action) -> Unit) {

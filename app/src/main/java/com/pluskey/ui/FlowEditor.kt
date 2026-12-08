@@ -126,7 +126,7 @@ fun FlowEditor(initial: Flow, isNew: Boolean, onDismiss: () -> Unit) {
     )
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize().glassBackdrop(), color = Color.Transparent) {
+        Backdrop {
             Column(Modifier.safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onDismiss) { Text("Cancel") }

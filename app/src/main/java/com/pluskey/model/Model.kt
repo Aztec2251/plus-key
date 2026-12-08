@@ -338,6 +338,10 @@ data class Config(
     val torchLevel: Int = 100,
     /** Switch wireless debugging off once Shizuku is running. */
     val adbWifiOff: Boolean = false,
+    /** Colors, panels and background. */
+    val look: Look = Look(),
+    /** Quick menu as a grid of icons (else a list). */
+    val quickMenuGrid: Boolean = true,
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }
@@ -347,6 +351,25 @@ enum class HapticStyle(val label: String) {
     TICK("Tick"), CLICK("Click"), HEAVY("Heavy"), DOUBLE("Double"), TRIPLE("Triple"),
     HEARTBEAT("Heartbeat"), RISE("Rise"), SPIN("Spin"), BUZZ("Buzz"),
 }
+
+/** The app's look (More → Look). Colors are ARGB. */
+@Serializable
+data class Look(
+    val accent: Long = 0xFFFF5A3C,
+    /** Three soft lights behind the glass (top left, right, bottom left). */
+    val glow: List<Long> = listOf(0xFFFF4A2E, 0xFF5B4BFF, 0xFF26C6B0),
+    /** How bright the lights are, 0..100. */
+    val glowStrength: Int = 35,
+    val base: Long = 0xFF09090D,
+    /** How dark (solid) the panels are behind their text, 0..100. Higher = easier to read. */
+    val panel: Int = 55,
+    /** Background picture copied into the app, "" = none. */
+    val image: String = "",
+    /** Darkening over the picture, 0..90. */
+    val imageDim: Int = 45,
+    /** Blur on the picture in dp, 0..30. */
+    val imageBlur: Int = 0,
+)
 
 /** A key rule's own vibration, instead of the general one. */
 @Serializable

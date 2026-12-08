@@ -69,6 +69,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.painterResource
 import com.pluskey.R
@@ -89,17 +92,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFFFF5A3C), onPrimary = Color.White,
-                    background = Color(0xFF101012), surface = Color(0xFF101012),
-                    surfaceVariant = Color(0x1FFFFFFF), surfaceContainerHigh = Color(0xFF1C1C24),
-                    surfaceContainer = Color(0xFF1A1A20), outline = Color(0x55FFFFFF), outlineVariant = Color(0x33FFFFFF),
-                ),
-            ) {
-                Surface(Modifier.fillMaxSize().glassBackdrop(), color = Color.Transparent) {
-                    Screen(resumeTick.intValue)
-                }
+            PlusTheme {
+                Backdrop { Screen(resumeTick.intValue) }
             }
         }
     }
@@ -118,6 +112,7 @@ private enum class Page(val label: String, val icon: Int, val about: String = ""
     PLUSKEY("Plus Key", R.drawable.ic_plus, main = true),
     TERMINAL("Terminal", R.drawable.ic_terminal, main = true),
     SETTINGS("Settings", R.drawable.ic_t_settings, "Vibration, music and lock screen"),
+    LOOK("Look", R.drawable.ic_t_palette, "Colors, background picture, panels"),
     BATTERY("Battery", R.drawable.ic_t_charging, "Charging, idle saver, limits per app"),
     BACKUP("Backup", R.drawable.ic_t_download, "Export or import everything"),
     TOOLS("Tools", R.drawable.ic_t_wrench, "Button tester and screen capture"),
@@ -165,6 +160,7 @@ private fun Screen(tick: Int) {
                     QuickMenuCard()
                 }
                 Page.TERMINAL -> TerminalScreen()
+                Page.LOOK -> LookScreen()
                 Page.SETTINGS -> {
                     HapticsCard()
                     FlashlightCard()
@@ -208,7 +204,7 @@ private fun Screen(tick: Int) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
-                Modifier.weight(1f).height(68.dp).glass(RoundedCornerShape(50), Color(0xD914141B)),
+                Modifier.weight(1f).height(68.dp).glass(RoundedCornerShape(50), Color(0xF20F0F14)),
                 shape = RoundedCornerShape(50),
                 color = Color.Transparent,
             ) {
@@ -222,7 +218,7 @@ private fun Screen(tick: Int) {
             Surface(
                 onClick = { menu = !menu },
                 modifier = Modifier.size(68.dp).glass(CircleShape,
-                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f) else Color(0xD914141B)),
+                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f).compositeOver(Color(0xFF0F0F14)) else Color(0xF20F0F14)),
                 shape = CircleShape,
                 color = Color.Transparent,
             ) {
@@ -259,7 +255,7 @@ private fun NavPill(p: Page, selected: Boolean, modifier: Modifier, onClick: () 
 @Composable
 private fun MoreMenu(current: Page, onPick: (Page) -> Unit) {
     Surface(
-        Modifier.glass(RoundedCornerShape(28.dp), Color(0xEB18181F)),
+        Modifier.glass(RoundedCornerShape(28.dp), Color(0xF5121218)),
         shape = RoundedCornerShape(28.dp),
         color = Color.Transparent,
     ) {
@@ -432,20 +428,50 @@ private val stateLabels = linkedMapOf("off" to "Screen off", "locked" to "Lock s
 @Composable
 private fun QuickMenuCard() {
     val cfg by Store.config.collectAsState()
+    val ctx = LocalContext.current
     Section("Quick menu") {
-        Text("Set a press to \"Quick menu\" and it pops up these choices. Add up to 8.",
+        Text("Set a press to \"Quick menu\" and it pops up these choices as a glass menu. Apps show their icon, toggles show whether they're on. Up to 12.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SwitchRow("Show as a grid of icons", cfg.quickMenuGrid) { v -> Store.update { it.copy(quickMenuGrid = v) } }
         cfg.quickMenu.forEachIndexed { i, a ->
             Row(verticalAlignment = Alignment.CenterVertically) {
+                QuickIcon(actionIcon(a))
+                Spacer(Modifier.width(8.dp))
                 ActionChooser(a, Modifier.weight(1f)) { na ->
                     Store.update { c -> c.copy(quickMenu = c.quickMenu.toMutableList().also { it[i] = na }) }
                 }
-                TextButton({ Store.update { c -> c.copy(quickMenu = c.quickMenu.toMutableList().also { it.removeAt(i) }) } }) { Text("Remove") }
+                TextButton({ Store.update { c -> c.copy(quickMenu = c.quickMenu.moved(a, -1)) } }, enabled = i > 0,
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("▲") }
+                TextButton({ Store.update { c -> c.copy(quickMenu = c.quickMenu.toMutableList().also { it.removeAt(i) }) } },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("✕") }
             }
         }
-        if (cfg.quickMenu.size < 8) OutlinedButton({
+        if (cfg.quickMenu.isNotEmpty()) OutlinedButton({
+            val svc = com.pluskey.service.KeyService.instance
+            if (svc != null) svc.run(Action(ActionType.QUICK_MENU))
+            else android.widget.Toast.makeText(ctx, "Turn on button access first", android.widget.Toast.LENGTH_SHORT).show()
+        }, Modifier.fillMaxWidth()) { Text("Preview") }
+        if (cfg.quickMenu.size < 12) OutlinedButton({
             Store.update { c -> c.copy(quickMenu = c.quickMenu + Action(ActionType.FLASHLIGHT)) }
         }, Modifier.fillMaxWidth()) { Text("Add choice") }
+    }
+}
+
+/** Small icon for a quick menu row: app icon or the action's symbol. */
+@Composable
+private fun QuickIcon(spec: String) {
+    val ctx = LocalContext.current
+    val app = remember(spec) {
+        if (!spec.startsWith("app:")) null
+        else runCatching { ctx.packageManager.getApplicationIcon(spec.removePrefix("app:")).let {
+            it.toBitmap(96, 96).asImageBitmap() } }.getOrNull()
+    }
+    val res = spec.removePrefix("res:").toIntOrNull()
+    androidx.compose.foundation.layout.Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+        when {
+            app != null -> androidx.compose.foundation.Image(app, null, Modifier.size(28.dp))
+            spec.startsWith("res:") && res != null -> Icon(painterResource(res), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+        }
     }
 }
 

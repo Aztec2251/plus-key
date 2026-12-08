@@ -238,8 +238,11 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             ActionType.QUICK_MENU -> scope.launch {
                 val items = cfg.quickMenu.filter { it.type != ActionType.QUICK_MENU }
                 if (items.isEmpty()) return@launch
-                val pick = com.pluskey.ui.ChoiceActivity.ask(this@KeyService, "Quick menu",
-                    items.map { com.pluskey.ui.describe(this@KeyService, it) }) ?: return@launch
+                val opts = items.map { a ->
+                    val (label, sub) = com.pluskey.ui.quickLabel(this@KeyService, a)
+                    com.pluskey.ui.ChoiceActivity.Option(label, sub, com.pluskey.ui.actionIcon(a))
+                }
+                val pick = com.pluskey.ui.ChoiceActivity.askRich(this@KeyService, "Quick menu", opts, cfg.quickMenuGrid) ?: return@launch
                 kotlinx.coroutines.delay(150) // let the menu close first (gestures, back…)
                 run(items[pick])
             }

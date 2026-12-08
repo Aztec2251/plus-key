@@ -43,16 +43,18 @@ fun Modifier.glass(shape: Shape, base: Color = Color.Transparent, strength: Floa
     }
 }
 
-/** The app's background: near-black with soft colored light behind the glass. */
-fun Modifier.glassBackdrop(): Modifier = drawWithCache {
+/** Soft colored lights behind the glass, from the chosen look. */
+fun Modifier.glassBackdrop(look: com.pluskey.model.Look): Modifier = drawWithCache {
     val w = size.width; val h = size.height
-    fun blob(c: Color, x: Float, y: Float, r: Float) =
-        Brush.radialGradient(listOf(c, Color.Transparent), center = Offset(x, y), radius = r)
-    val a = blob(Color(0x55FF4A2E), w * 0.1f, h * 0.08f, w * 0.95f)
-    val b = blob(Color(0x405B4BFF), w * 1.0f, h * 0.45f, w * 1.0f)
-    val c = blob(Color(0x3326C6B0), w * 0.15f, h * 0.95f, w * 0.9f)
+    val k = look.glowStrength.coerceIn(0, 100) / 100f
+    fun blob(c: Long, x: Float, y: Float, r: Float) =
+        Brush.radialGradient(listOf(Color(c).copy(alpha = k), Color.Transparent), center = Offset(x, y), radius = r)
+    val g = look.glow + List(3) { 0xFF000000 }
+    val a = blob(g[0], w * 0.1f, h * 0.08f, w * 0.95f)
+    val b = blob(g[1], w * 1.0f, h * 0.45f, w * 1.0f)
+    val c = blob(g[2], w * 0.15f, h * 0.95f, w * 0.9f)
     onDrawBehind {
-        drawRect(Color(0xFF09090D))
+        drawRect(Color(look.base))
         drawRect(a); drawRect(b); drawRect(c)
     }
 }
@@ -69,7 +71,9 @@ fun Card(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val c = colors?.containerColor
-    val tint = if (c == null || c == MaterialTheme.colorScheme.surfaceVariant || c == Color.Unspecified) Color.Transparent
-        else c.copy(alpha = 0.45f)
+    // A dark layer under the frosted glass keeps text readable on bright backgrounds.
+    val dark = Color(0xFF0B0B10).copy(alpha = LocalLook.current.panel.coerceIn(0, 100) / 100f)
+    val tint = if (c == null || c == MaterialTheme.colorScheme.surfaceVariant || c == Color.Unspecified) dark
+        else c.copy(alpha = maxOf(0.6f, dark.alpha))
     Column(Modifier.clip(shape).glass(shape, tint).then(modifier), content = content)
 }
