@@ -207,8 +207,8 @@ class ChoiceActivity : ComponentActivity() {
         if (spec.startsWith("res:") && res0 != null) {
             // App icons bring their own background; ours get a solid accent badge so they stand out on glass.
             Box(Modifier.size((size + 14).dp).clip(androidx.compose.foundation.shape.CircleShape)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
-                Icon(painterResource(res0), null, Modifier.size(size.dp), tint = MaterialTheme.colorScheme.primary)
+                .background(MaterialTheme.colorScheme.primary), contentAlignment = Alignment.Center) {
+                Icon(painterResource(res0), null, Modifier.size((size - 4).dp), tint = Color.White)
             }
             return
         }
@@ -228,13 +228,13 @@ class ChoiceActivity : ComponentActivity() {
     private fun Tile(o: Option, modifier: Modifier, shadow: androidx.compose.ui.graphics.Shadow, onClick: () -> Unit) {
         val shape = RoundedCornerShape(24.dp)
         Column(
-            modifier.clip(shape).background(Color(0x66000000)).glass(shape, Color(0x0FFFFFFF), strength = 0.9f).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 6.dp),
+            modifier.clip(shape).background(Color(0xD916161C)).glass(shape, Color(0x0FFFFFFF), strength = 0.9f).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) { OptionIcon(o.icon, 32) }
             Text(o.label, style = MaterialTheme.typography.labelLarge.copy(shadow = shadow, fontWeight = FontWeight.SemiBold),
-                color = Color.White, textAlign = TextAlign.Center, maxLines = 2,
+                color = Color.White, textAlign = TextAlign.Center, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
             if (o.sub.isNotEmpty()) Text(o.sub, style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
                 color = MaterialTheme.colorScheme.primary, maxLines = 1)
@@ -245,7 +245,7 @@ class ChoiceActivity : ComponentActivity() {
     private fun RowItem(o: Option, shadow: androidx.compose.ui.graphics.Shadow, onClick: () -> Unit) {
         val shape = RoundedCornerShape(20.dp)
         Row(
-            Modifier.fillMaxWidth().clip(shape).background(Color(0x66000000)).glass(shape, Color(0x0FFFFFFF), strength = 0.9f).clickable(onClick = onClick)
+            Modifier.fillMaxWidth().clip(shape).background(Color(0xD916161C)).glass(shape, Color(0x0FFFFFFF), strength = 0.9f).clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
