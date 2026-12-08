@@ -239,9 +239,19 @@ private fun LightSettings(saved: Look, pick: (String, Long, (Long) -> Unit) -> U
     val look = draft ?: saved
     val svc = com.pluskey.service.KeyService.instance
     var onEdge by remember { mutableStateOf(false) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(onEdge) {
-        if (onEdge) svc?.holdLight(true)
-        onDispose { if (onEdge) svc?.holdLight(false) }
+        val holding = onEdge // the value when this ran, not when it is cleaned up
+        if (holding) svc?.holdLight(true)
+        // Leaving the app (home, recents, screen off) turns it off too.
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) onEdge = false
+        }
+        lifecycle.addObserver(obs)
+        onDispose {
+            lifecycle.removeObserver(obs)
+            if (holding) svc?.holdLight(false)
+        }
     }
     fun drag(l: Look) { draft = l; com.pluskey.service.KeyGlow.draft = l; com.pluskey.service.KeyGlow.refresh() }
     fun done(l: Look) {
