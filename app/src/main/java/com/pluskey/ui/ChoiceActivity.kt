@@ -94,10 +94,24 @@ class ChoiceActivity : ComponentActivity() {
 
     private var id = 0
     private var answered = false
+    /** Set to false to play the glass panel's exit animation before the window goes. */
+    private val visible = mutableStateOf(true)
 
     private fun answer(v: Int?) {
         if (!answered) { answered = true; pending[id]?.complete(v) }
+        if (isFinishing) return
+        if (visible.value && !isChangingConfigurations && hasWindowFocus()) {
+            visible.value = false // fade only the panel; finish once it has gone
+            window.decorView.postDelayed({ closeNow() }, 170)
+        } else closeNow()
+    }
+
+    private fun closeNow() {
+        if (isFinishing) return
         finish()
+        // No window animation: the screen behind must stay perfectly still, only the panel moves.
+        if (android.os.Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+        else @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -119,13 +133,17 @@ class ChoiceActivity : ComponentActivity() {
         val subs = intent.getStringArrayExtra("subs")?.toList().orEmpty()
         val icons = intent.getStringArrayExtra("icons")?.toList().orEmpty()
         val options = labels.mapIndexed { i, l -> Option(l, subs.getOrElse(i) { "" }, icons.getOrElse(i) { "" }) }
+        if (android.os.Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         setContent { PlusTheme { Popup(title, options, grid) } }
     }
 
     @Composable
     private fun Popup(title: String, options: List<Option>, grid: Boolean) {
-        var shown by remember { mutableStateOf(false) }
-        LaunchedEffect(Unit) { shown = true }
+        var appeared by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { appeared = true }
+        val shown = appeared && visible.value
+        val scrim by androidx.compose.animation.core.animateFloatAsState(if (shown) 1f else 0f,
+            androidx.compose.animation.core.tween(160), label = "scrim")
         val look = LocalLook.current
         val full = LiquidGlass.full
         val soft = LiquidGlass.soft
@@ -133,26 +151,24 @@ class ChoiceActivity : ComponentActivity() {
         var win by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         var panelPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 8f)
+        val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.85f), offset = androidx.compose.ui.geometry.Offset(0f, 1.5f), blurRadius = 10f)
 
         Box(Modifier.fillMaxSize().onSizeChanged { win = it }) {
-            if (liquid) {
-                // The screen exactly as it was, so the glass has something real to bend.
-                Image(full!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
-            }
             Box(
-                Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (liquid) 0.16f else 0.35f))
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = scrim * (if (liquid) 0.22f else 0.35f)))
                     .clickable(remember { MutableInteractionSource() }, null) { answer(null) }
                     .safeDrawingPadding().padding(18.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedVisibility(shown, enter = fadeIn() + scaleIn(initialScale = 0.92f, transformOrigin = TransformOrigin.Center)) {
+                AnimatedVisibility(shown, enter = fadeIn() + scaleIn(initialScale = 0.92f, transformOrigin = TransformOrigin.Center),
+                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) +
+                        androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.94f)) {
                     val shape = RoundedCornerShape(34.dp)
                     val glassMod = if (liquid && win.width > 0) with(density) {
                         Modifier.liquidGlass(soft!!, panelPos.x, panelPos.y, win.width.toFloat(), win.height.toFloat(),
                             radiusPx = 34.dp.toPx(), bevelPx = 26.dp.toPx(),
                             refractPx = (look.menuBend.coerceIn(0, 100) / 100f) * 42.dp.toPx(),
-                            tint = look.menuTint.coerceIn(0, 80) / 100f)
+                            tint = 0.25f + look.menuTint.coerceIn(0, 80) / 100f * 0.6f)
                     } else Modifier.glass(shape, Color(0x99111117))
                     androidx.compose.runtime.CompositionLocalProvider(
                         androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
@@ -166,7 +182,7 @@ class ChoiceActivity : ComponentActivity() {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(title, style = MaterialTheme.typography.titleLarge.copy(shadow = shadow), fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.weight(1f))
+                                    color = Color.White, modifier = Modifier.weight(1f))
                                 TextButton({ answer(null) }) { Text("Close", style = MaterialTheme.typography.labelLarge.copy(shadow = shadow)) }
                             }
                             Spacer(Modifier.size(8.dp))
@@ -187,13 +203,22 @@ class ChoiceActivity : ComponentActivity() {
 
     @Composable
     private fun OptionIcon(spec: String, size: Int) {
+        val res0 = spec.removePrefix("res:").toIntOrNull()
+        if (spec.startsWith("res:") && res0 != null) {
+            // App icons bring their own background; ours get a solid accent badge so they stand out on glass.
+            Box(Modifier.size((size + 14).dp).clip(androidx.compose.foundation.shape.CircleShape)
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(res0), null, Modifier.size(size.dp), tint = MaterialTheme.colorScheme.primary)
+            }
+            return
+        }
         val app = remember(spec) {
             if (!spec.startsWith("app:")) null
             else runCatching { packageManager.getApplicationIcon(spec.removePrefix("app:")).toBitmap(128, 128).asImageBitmap() }.getOrNull()
         }
         val res = spec.removePrefix("res:").toIntOrNull()
         when {
-            app != null -> Image(app as ImageBitmap, null, Modifier.size((size + 8).dp))
+            app != null -> Image(app as ImageBitmap, null, Modifier.size((size + 14).dp))
             spec.startsWith("res:") && res != null ->
                 Icon(painterResource(res), null, Modifier.size(size.dp), tint = MaterialTheme.colorScheme.primary)
         }
@@ -203,12 +228,13 @@ class ChoiceActivity : ComponentActivity() {
     private fun Tile(o: Option, modifier: Modifier, shadow: androidx.compose.ui.graphics.Shadow, onClick: () -> Unit) {
         val shape = RoundedCornerShape(24.dp)
         Column(
-            modifier.clip(shape).glass(shape, Color(0x14FFFFFF), strength = 0.8f).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 6.dp),
+            modifier.clip(shape).background(Color(0x66000000)).glass(shape, Color(0x0FFFFFFF), strength = 0.9f).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { OptionIcon(o.icon, 28) }
-            Text(o.label, style = MaterialTheme.typography.labelLarge.copy(shadow = shadow), textAlign = TextAlign.Center, maxLines = 2,
+            Box(Modifier.size(52.dp), contentAlignment = Alignment.Center) { OptionIcon(o.icon, 32) }
+            Text(o.label, style = MaterialTheme.typography.labelLarge.copy(shadow = shadow, fontWeight = FontWeight.SemiBold),
+                color = Color.White, textAlign = TextAlign.Center, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
             if (o.sub.isNotEmpty()) Text(o.sub, style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
                 color = MaterialTheme.colorScheme.primary, maxLines = 1)
@@ -219,13 +245,13 @@ class ChoiceActivity : ComponentActivity() {
     private fun RowItem(o: Option, shadow: androidx.compose.ui.graphics.Shadow, onClick: () -> Unit) {
         val shape = RoundedCornerShape(20.dp)
         Row(
-            Modifier.fillMaxWidth().clip(shape).glass(shape, Color(0x14FFFFFF), strength = 0.8f).clickable(onClick = onClick)
+            Modifier.fillMaxWidth().clip(shape).background(Color(0x66000000)).glass(shape, Color(0x0FFFFFFF), strength = 0.9f).clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (o.icon.isNotEmpty()) { OptionIcon(o.icon, 24); Spacer(Modifier.width(14.dp)) }
             Column(Modifier.weight(1f)) {
-                Text(o.label, style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow))
+                Text(o.label, style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow, fontWeight = FontWeight.Medium), color = Color.White)
                 if (o.sub.isNotEmpty()) Text(o.sub, style = MaterialTheme.typography.bodySmall.copy(shadow = shadow), color = MaterialTheme.colorScheme.primary)
             }
         }
