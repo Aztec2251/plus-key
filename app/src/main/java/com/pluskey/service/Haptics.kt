@@ -38,11 +38,33 @@ object Haptics {
         runCatching { vibrator(ctx).vibrate(effect(ctx, style, strength.coerceIn(1, 100) / 100f, lengthMs)) }
     }
 
+    /** A key rule's own vibration. */
+    fun playVibe(ctx: Context, v: com.pluskey.model.Vibe) {
+        if (!v.on) return
+        val times = parsePattern(v.pattern)
+        if (times == null) { play(ctx, v.style, v.strength); return }
+        val vib = vibrator(ctx)
+        val amp = (v.strength.coerceIn(1, 100) * 255 / 100).coerceIn(1, 255)
+        val timings = longArrayOf(0) + times
+        val amps = IntArray(timings.size) { i -> if (i % 2 == 1) (if (vib.hasAmplitudeControl()) amp else 255) else 0 }
+        runCatching { vib.vibrate(VibrationEffect.createWaveform(timings, amps, -1)) }
+    }
+
+    /** "40, 60, 40" -> [40, 60, 40]; null when empty or not numbers. */
+    fun parsePattern(s: String): LongArray? {
+        val parts = s.split(Regex("[,\\s]+")).filter { it.isNotBlank() }
+        if (parts.isEmpty()) return null
+        val n = parts.map { it.toLongOrNull()?.coerceIn(1, 3000) ?: return null }
+        return n.take(40).toLongArray()
+    }
+
     private fun effect(ctx: Context, style: HapticStyle, scale: Float, lengthMs: Int): VibrationEffect {
         val v = vibrator(ctx)
         fun prim(id: Int) = v.areAllPrimitivesSupported(id)
         val amp = (scale * 255).toInt().coerceIn(1, 255)
         fun pulse(ms: Long) = VibrationEffect.createOneShot(ms, if (v.hasAmplitudeControl()) amp else VibrationEffect.DEFAULT_AMPLITUDE)
+        fun wave(v: Vibrator, t: LongArray, a: Int) = VibrationEffect.createWaveform(t,
+            IntArray(t.size) { i -> if (i % 2 == 1) (if (v.hasAmplitudeControl()) a else 255) else 0 }, -1)
         return when (style) {
             HapticStyle.TICK -> if (prim(VibrationEffect.Composition.PRIMITIVE_TICK))
                 VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, scale).compose()
@@ -61,6 +83,26 @@ object Haptics {
                     .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale, 90)
                     .compose()
             else VibrationEffect.createWaveform(longArrayOf(0, 25, 90, 25), if (v.hasAmplitudeControl()) intArrayOf(0, amp, 0, amp) else intArrayOf(0, 255, 0, 255), -1)
+            HapticStyle.TRIPLE -> if (prim(VibrationEffect.Composition.PRIMITIVE_CLICK))
+                VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale, 80)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale, 80)
+                    .compose()
+            else wave(v, longArrayOf(0, 25, 80, 25, 80, 25), amp)
+            HapticStyle.HEARTBEAT -> if (prim(VibrationEffect.Composition.PRIMITIVE_CLICK) && prim(VibrationEffect.Composition.PRIMITIVE_THUD))
+                VibrationEffect.startComposition()
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_THUD, scale, 110)
+                    .compose()
+            else wave(v, longArrayOf(0, 30, 110, 60), amp)
+            HapticStyle.RISE -> if (prim(VibrationEffect.Composition.PRIMITIVE_SLOW_RISE))
+                VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_SLOW_RISE, scale)
+                    .addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, scale).compose()
+            else wave(v, longArrayOf(0, 60, 30, 90), amp)
+            HapticStyle.SPIN -> if (prim(VibrationEffect.Composition.PRIMITIVE_SPIN))
+                VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_SPIN, scale).compose()
+            else wave(v, longArrayOf(0, 20, 30, 20, 30, 20, 30, 20), amp)
             HapticStyle.BUZZ -> pulse(lengthMs.toLong().coerceIn(10, 2000))
         }
     }

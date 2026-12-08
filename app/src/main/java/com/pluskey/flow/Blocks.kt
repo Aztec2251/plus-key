@@ -225,7 +225,7 @@ object Blocks {
 
     private fun Run.torch(want: String) {
         val id = torchId()
-        ctx.getSystemService(CameraManager::class.java).setTorchMode(id, when (want) { "on" -> true; "off" -> false; else -> !torchOn })
+        com.pluskey.service.Torch.set(ctx, id, when (want) { "on" -> true; "off" -> false; else -> !torchOn })
     }
 
     private fun watchTorch(cm: CameraManager, id: String) {
@@ -674,7 +674,14 @@ object Blocks {
         }
 
         // =========================== CONNECTIVITY ===========================
-        trig("t_wifi", "Wi-Fi connection", Cat.CONNECTIVITY, choice("state", "When Wi-Fi", "connected" to "Connects", "disconnected" to "Disconnects"), match = ::stateMatch)
+        trig("t_wifi", "Wi-Fi connection", Cat.CONNECTIVITY, choice("state", "When Wi-Fi", "connected" to "Connects", "disconnected" to "Disconnects"),
+            text("name", "Network name contains (optional)", hint = "Only for connecting. Needs Shizuku."),
+            desc = "Gives {ssid} when it connects.",
+            match = { b, d -> stateMatch(b, d) && (b.p["name"].isNullOrBlank() || d["state"] != "connected" ||
+                (d["ssid"] ?: "").contains(b.p["name"]!!.trim(), ignoreCase = true)) })
+        trig("t_mobile", "Mobile data connection", Cat.CONNECTIVITY, choice("state", "When mobile data", "connected" to "Connects", "disconnected" to "Disconnects"), match = ::stateMatch)
+        trig("t_internet", "Internet connection", Cat.CONNECTIVITY, choice("state", "When the internet", "online" to "Comes back", "offline" to "Drops"),
+            desc = "Any network: Wi-Fi, mobile data or other.", match = ::stateMatch)
         trig("t_bt_device", "Bluetooth device", Cat.CONNECTIVITY, choice("state", "When a device", "connected" to "Connects", "disconnected" to "Disconnects"),
             text("name", "Name contains (optional)"), permission = Manifest.permission.BLUETOOTH_CONNECT,
             desc = "Gives {device}.",
@@ -691,6 +698,25 @@ object Blocks {
                 cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
             }
         }
+        cond("c_wifi_name", "Connected to Wi-Fi network", Cat.CONNECTIVITY, text("name", "Name contains"), desc = "Through Shizuku") { b ->
+            val n = s(b, "name").trim()
+            val w = NetInfo.wifi() ?: throw Fail("couldn't read Wi-Fi (is Shizuku running?)")
+            w.ssid.isNotEmpty() && (n.isEmpty() || w.ssid.contains(n, ignoreCase = true))
+        }
+        cond("c_net_type", "Mobile network is", Cat.CONNECTIVITY,
+            choice("type", "Type", "5G" to "5G", "4G" to "4G / LTE", "3G" to "3G", "2G" to "2G", "none" to "No service"),
+            bool("orBetter", "Or better"), desc = "Through Shizuku") { b ->
+            val m = NetInfo.mobile() ?: throw Fail("couldn't read the mobile network")
+            val rank = listOf("none", "2G", "3G", "4G", "5G")
+            if (flag(b, "orBetter")) rank.indexOf(m.type) >= rank.indexOf(raw(b, "type")) else m.type == raw(b, "type")
+        }
+        cond("c_roaming", "Roaming", Cat.CONNECTIVITY, desc = "Through Shizuku") { NetInfo.mobile()?.roaming == true }
+        cond("c_metered", "Connection is metered", Cat.CONNECTIVITY, desc = "Mobile data or a Wi-Fi marked as metered.") {
+            ctx.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
+        }
+        cond("c_data_saver", "Data saver is on", Cat.CONNECTIVITY) {
+            ctx.getSystemService(ConnectivityManager::class.java).restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+        }
         cond("c_bt", "Bluetooth is on", Cat.CONNECTIVITY) { Watchers.readSetting(ctx, "global", "bluetooth_on") == "1" }
         cond("c_airplane", "Airplane mode is on", Cat.CONNECTIVITY) { Watchers.readSetting(ctx, "global", "airplane_mode_on") == "1" }
         cond("c_hotspot", "Hotspot is on", Cat.CONNECTIVITY) { sh("@hotspot status").output.trim() == "on" }
@@ -701,6 +727,42 @@ object Blocks {
         shellSwitch("a_airplane", "Airplane mode", Cat.CONNECTIVITY, "cmd connectivity airplane-mode enable",
             "cmd connectivity airplane-mode disable", "settings get global airplane_mode_on") { it == "1" }
         shellSwitch("a_hotspot", "Hotspot", Cat.CONNECTIVITY, "@hotspot on", "@hotspot off", "@hotspot status") { it == "on" }
+        act("a_wifi_info", "Get Wi-Fi info", Cat.CONNECTIVITY,
+            desc = "Sets {ssid}, {wifi_signal} (dBm), {wifi_speed} (Mbps), {wifi_band} and {wifi_ip}. Through Shizuku.") {
+            val w = NetInfo.wifi() ?: throw Fail("couldn't read Wi-Fi (is Shizuku running?)")
+            set("ssid", w.ssid); set("wifi_signal", w.rssi); set("wifi_speed", w.speed); set("wifi_band", w.band); set("wifi_ip", w.ip)
+        }
+        act("a_mobile_info", "Get mobile network info", Cat.CONNECTIVITY,
+            desc = "Sets {network_type} (5G, 4G, 3G, 2G or none), {carrier}, {roaming} (yes/no) and {signal_bars} (0–4). Through Shizuku.") {
+            val m = NetInfo.mobile() ?: throw Fail("couldn't read the mobile network")
+            set("network_type", m.type); set("carrier", m.carrier); set("roaming", if (m.roaming) "yes" else "no"); set("signal_bars", m.level)
+        }
+        act("a_wifi_connect", "Connect to Wi-Fi network", Cat.CONNECTIVITY, text("ssid", "Network name"),
+            choice("sec", "Security", "wpa2" to "WPA2", "wpa3" to "WPA3", "open" to "Open"), text("pass", "Password"),
+            desc = "Through Shizuku. Turns Wi-Fi on first.") { b ->
+            val ssid = s(b, "ssid").trim()
+            if (ssid.isEmpty()) throw Fail("enter a network name")
+            val sec = raw(b, "sec")
+            sh("svc wifi enable")
+            val r = sh("cmd wifi connect-network ${q(ssid)} $sec" + if (sec != "open") " ${q(s(b, "pass"))}" else "")
+            if (!r.ok) throw Fail(r.output.ifBlank { "couldn't connect" })
+        }
+        act("a_wifi_disconnect", "Disconnect from Wi-Fi", Cat.CONNECTIVITY, desc = "Stays on, just drops the network. Through Shizuku.") {
+            sh("cmd wifi disconnect 2>/dev/null || (svc wifi disable; sleep 1; svc wifi enable)")
+        }
+        shellSwitch("a_data_saver", "Data saver", Cat.CONNECTIVITY, "cmd netpolicy set restrict-background true",
+            "cmd netpolicy set restrict-background false", "cmd netpolicy get restrict-background") { it.contains("enabled") }
+        act("a_private_dns", "Private DNS", Cat.CONNECTIVITY,
+            choice("mode", "Mode", "off" to "Off", "opportunistic" to "Automatic", "hostname" to "Provider"),
+            text("host", "Provider hostname", hint = "e.g. dns.adguard.com"), desc = "Through Shizuku") { b ->
+            val mode = raw(b, "mode")
+            if (mode == "hostname") {
+                val h = s(b, "host").trim()
+                if (h.isEmpty()) throw Fail("enter a hostname")
+                sh("settings put global private_dns_specifier ${q(h)}")
+            }
+            sh("settings put global private_dns_mode $mode")
+        }
         shellSwitch("a_nfc", "NFC", Cat.CONNECTIVITY, "svc nfc enable", "svc nfc disable", "dumpsys nfc | grep -m1 mState=") { it.contains("on") }
 
         // =========================== CONCURRENCY ===========================

@@ -239,7 +239,7 @@ object Toggles {
             statusCmd = "@hotspot status", onMatch = "on",
         ),
         Toggle(
-            title = "Caffeine", icon = TileIcon.COFFEE,
+            title = "Caffeine", icon = TileIcon.COFFEE_ON, offIcon = TileIcon.COFFEE,
             onCmd = "t=\$(settings get system screen_off_timeout); [ \"\$t\" != 2147483647 ] && echo \"\$t\" > /data/local/tmp/pluskey_timeout; settings put system screen_off_timeout 2147483647",
             offCmd = "settings put system screen_off_timeout \"\$(cat /data/local/tmp/pluskey_timeout 2>/dev/null || echo 60000)\"",
             statusCmd = "settings get system screen_off_timeout", onMatch = "2147483647",

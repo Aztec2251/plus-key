@@ -39,8 +39,14 @@ object Store {
 
     /** Sets (or clears, with NONE) the "everywhere" binding for a key + gesture. */
     fun setGlobal(keyId: String, gesture: Gesture, action: Action) = update { c ->
+        val old = c.bindings.firstOrNull { it.keyId == keyId && it.gesture == gesture && it.appPkg == null && it.state == null }
         val rest = c.bindings.filterNot { it.keyId == keyId && it.gesture == gesture && it.appPkg == null && it.state == null }
-        c.copy(bindings = if (action.type == ActionType.NONE) rest else rest + Binding(keyId = keyId, gesture = gesture, action = action))
+        c.copy(bindings = if (action.type == ActionType.NONE) rest
+            else rest + (old?.copy(action = action) ?: Binding(keyId = keyId, gesture = gesture, action = action)))
+    }
+
+    fun setVibe(bindingId: String, vibe: com.pluskey.model.Vibe?) = update { c ->
+        c.copy(bindings = c.bindings.map { if (it.id == bindingId) it.copy(vibe = vibe) else it })
     }
 
     /** Registers a recorded key, or refreshes it if that scan code is already known. */

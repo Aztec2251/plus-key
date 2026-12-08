@@ -56,9 +56,13 @@ enum class ActionType(val label: String) {
     TOGGLE("Flip a toggle"),
     RUN_FLOW("Run a flow"),
     QUICK_MENU("Quick menu"),
+    RINGER_CYCLE("Ringer: sound → vibrate → silent"),
+    RINGER_SOUND("Ringer: sound"),
+    RINGER_VIBRATE("Ringer: vibrate"),
+    RINGER_SILENT("Ringer: silent"),
 }
 
-enum class TileIcon(@DrawableRes val res: Int, val label: String) {
+enum class TileIcon(@DrawableRes val res: Int, val label: String, val hidden: Boolean = false) {
     POWER(R.drawable.ic_t_power, "Power"),
     BOLT(R.drawable.ic_t_bolt, "Bolt"),
     BATTERY(R.drawable.ic_t_battery, "Battery"),
@@ -121,6 +125,121 @@ enum class TileIcon(@DrawableRes val res: Int, val label: String) {
     LEAF(R.drawable.ic_t_leaf, "Eco"),
     STAR(R.drawable.ic_t_star, "Star"),
     FLOW(R.drawable.ic_t_flow, "Flow"),
+    // Alternates: shown automatically for "different icon when off", not in the picker.
+    COFFEE_ON(R.drawable.ic_t_coffee_on, "Coffee (steaming)", hidden = true),
+    STAR_OUTLINE(R.drawable.ic_t_star_outline, "Star (outline)", hidden = true),
+    POWER_X(R.drawable.ic_t_power_x, "Power (off)", hidden = true),
+    BOLT_X(R.drawable.ic_t_bolt_x, "Bolt (off)", hidden = true),
+    BATTERY_X(R.drawable.ic_t_battery_x, "Battery (off)", hidden = true),
+    CHARGING_X(R.drawable.ic_t_charging_x, "Charging (off)", hidden = true),
+    HOTSPOT_X(R.drawable.ic_t_hotspot_x, "Hotspot (off)", hidden = true),
+    MOON_X(R.drawable.ic_t_moon_x, "Moon (off)", hidden = true),
+    SUN_X(R.drawable.ic_t_sun_x, "Sun (off)", hidden = true),
+    BRIGHTNESS_X(R.drawable.ic_t_brightness_half_x, "Brightness (off)", hidden = true),
+    CODE_X(R.drawable.ic_t_code_x, "Code (off)", hidden = true),
+    BUG_X(R.drawable.ic_t_bug_x, "Bug (off)", hidden = true),
+    WRENCH_X(R.drawable.ic_t_wrench_x, "Wrench (off)", hidden = true),
+    SETTINGS_X(R.drawable.ic_t_settings_x, "Settings (off)", hidden = true),
+    CHIP_X(R.drawable.ic_t_chip_x, "Chip (off)", hidden = true),
+    DATA_X(R.drawable.ic_t_data_x, "Data (off)", hidden = true),
+    SIGNAL_X(R.drawable.ic_t_signal_x, "Signal (off)", hidden = true),
+    AIRPLANE_X(R.drawable.ic_t_airplane_x, "Airplane (off)", hidden = true),
+    NFC_X(R.drawable.ic_t_nfc_x, "NFC (off)", hidden = true),
+    USB_X(R.drawable.ic_t_usb_x, "USB (off)", hidden = true),
+    SYNC_X(R.drawable.ic_t_sync_x, "Sync (off)", hidden = true),
+    CLOUD_X(R.drawable.ic_t_cloud_x, "Cloud (off)", hidden = true),
+    DOWNLOAD_X(R.drawable.ic_t_download_x, "Download (off)", hidden = true),
+    LINK_X(R.drawable.ic_t_link_x, "Link (off)", hidden = true),
+    LOCATION_X(R.drawable.ic_t_location_x, "Location (off)", hidden = true),
+    ROTATE_X(R.drawable.ic_t_rotate_x, "Rotate (off)", hidden = true),
+    RESTART_X(R.drawable.ic_t_restart_x, "Restart (off)", hidden = true),
+    SHIELD_X(R.drawable.ic_t_shield_x, "Shield (off)", hidden = true),
+    MONITOR_X(R.drawable.ic_t_monitor_x, "Display (off)", hidden = true),
+    KEYBOARD_X(R.drawable.ic_t_keyboard_x, "Keyboard (off)", hidden = true),
+    PALETTE_X(R.drawable.ic_t_palette_x, "Palette (off)", hidden = true),
+    SPEED_X(R.drawable.ic_t_speed_x, "Speed (off)", hidden = true),
+    VIBRATION_X(R.drawable.ic_t_vibration_x, "Vibration (off)", hidden = true),
+    DND_X(R.drawable.ic_t_dnd_x, "Do not disturb (off)", hidden = true),
+    MUSIC_X(R.drawable.ic_t_music_x, "Music (off)", hidden = true),
+    HEADPHONES_X(R.drawable.ic_t_headphones_x, "Headphones (off)", hidden = true),
+    CAMERA_X(R.drawable.ic_t_camera_x, "Camera (off)", hidden = true),
+    IMAGE_X(R.drawable.ic_t_image_x, "Image (off)", hidden = true),
+    TIMER_X(R.drawable.ic_t_timer_x, "Timer (off)", hidden = true),
+    ALARM_X(R.drawable.ic_t_alarm_x, "Alarm (off)", hidden = true),
+    MESSAGE_X(R.drawable.ic_t_message_x, "Message (off)", hidden = true),
+    PHONE_X(R.drawable.ic_t_phone_x, "Phone (off)", hidden = true),
+    HOME_X(R.drawable.ic_t_home_x, "Home (off)", hidden = true),
+    GAME_X(R.drawable.ic_t_game_x, "Game (off)", hidden = true),
+    LEAF_X(R.drawable.ic_t_leaf_x, "Eco (off)", hidden = true),
+    FLOW_X(R.drawable.ic_t_flow_x, "Flow (off)", hidden = true),
+;
+
+    companion object {
+        /** Icon when on -> its matching icon when off. */
+        private val onToOff: Map<TileIcon, TileIcon> by lazy {
+            mapOf(
+            WIFI to WIFI_OFF,
+            BLUETOOTH to BLUETOOTH_OFF,
+            EYE to EYE_OFF,
+            LOCK to LOCK_OPEN,
+            VOLUME to VOLUME_OFF,
+            BELL to BELL_OFF,
+            MIC to MIC_OFF,
+            FLASHLIGHT to FLASH_OFF,
+            COFFEE_ON to COFFEE,
+            STAR to STAR_OUTLINE,
+            POWER to POWER_X,
+            BOLT to BOLT_X,
+            BATTERY to BATTERY_X,
+            CHARGING to CHARGING_X,
+            HOTSPOT to HOTSPOT_X,
+            MOON to MOON_X,
+            SUN to SUN_X,
+            BRIGHTNESS to BRIGHTNESS_X,
+            CODE to CODE_X,
+            BUG to BUG_X,
+            WRENCH to WRENCH_X,
+            SETTINGS to SETTINGS_X,
+            CHIP to CHIP_X,
+            DATA to DATA_X,
+            SIGNAL to SIGNAL_X,
+            AIRPLANE to AIRPLANE_X,
+            NFC to NFC_X,
+            USB to USB_X,
+            SYNC to SYNC_X,
+            CLOUD to CLOUD_X,
+            DOWNLOAD to DOWNLOAD_X,
+            LINK to LINK_X,
+            LOCATION to LOCATION_X,
+            ROTATE to ROTATE_X,
+            RESTART to RESTART_X,
+            SHIELD to SHIELD_X,
+            MONITOR to MONITOR_X,
+            KEYBOARD to KEYBOARD_X,
+            PALETTE to PALETTE_X,
+            SPEED to SPEED_X,
+            VIBRATION to VIBRATION_X,
+            DND to DND_X,
+            MUSIC to MUSIC_X,
+            HEADPHONES to HEADPHONES_X,
+            CAMERA to CAMERA_X,
+            IMAGE to IMAGE_X,
+            TIMER to TIMER_X,
+            ALARM to ALARM_X,
+            MESSAGE to MESSAGE_X,
+            PHONE to PHONE_X,
+            HOME to HOME_X,
+            GAME to GAME_X,
+            LEAF to LEAF_X,
+            FLOW to FLOW_X,
+            )
+        }
+        private val offToOn by lazy { onToOff.entries.associate { (k, v) -> v to k } }
+
+        /** The matching (when on, when off) pair for an icon, from either side. */
+        fun pair(i: TileIcon): Pair<TileIcon, TileIcon> =
+            onToOff[i]?.let { i to it } ?: offToOn[i]?.let { it to i } ?: (i to i)
+    }
 }
 
 /**
@@ -149,7 +268,13 @@ data class Toggle(
     /** Vibration for this toggle's tile; null = the default from Settings. */
     val haptic: HapticStyle? = null,
 ) {
-    fun iconFor(on: Boolean) = if (!on && offIcon != null && !isCycle && !oneShot) offIcon else icon
+    fun iconFor(on: Boolean): TileIcon {
+        val off = offIcon
+        if (off == null || isCycle || oneShot) return icon
+        // Older toggles stored the same icon twice: use the matching pair instead.
+        val (onI, offI) = if (off == icon) TileIcon.pair(icon) else icon to off
+        return if (on) onI else offI
+    }
     val isCycle get() = values.isNotEmpty()
     val oneShot get() = !isCycle && offCmd.isBlank()
     val checkable get() = statusCmd.isNotBlank() && onMatch.isNotBlank()
@@ -175,6 +300,8 @@ data class Binding(
     /** null = any time; else only when the screen is "off", "locked" or "unlocked". */
     val state: String? = null,
     val action: Action,
+    /** Its own vibration; null = the general setting. */
+    val vibe: Vibe? = null,
 )
 
 @Serializable
@@ -207,14 +334,30 @@ data class Config(
     val alarmChargeTo: Int = 10,
     /** Turn on bypass charging while plugged in at the charge limit. */
     val bypassAtLimit: Boolean = false,
+    /** Flashlight brightness when it's switched on, 1..100 % of the phone's maximum. */
+    val torchLevel: Int = 100,
+    /** Switch wireless debugging off once Shizuku is running. */
+    val adbWifiOff: Boolean = false,
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }
 }
 
 enum class HapticStyle(val label: String) {
-    TICK("Tick"), CLICK("Click"), HEAVY("Heavy"), DOUBLE("Double"), BUZZ("Buzz"),
+    TICK("Tick"), CLICK("Click"), HEAVY("Heavy"), DOUBLE("Double"), TRIPLE("Triple"),
+    HEARTBEAT("Heartbeat"), RISE("Rise"), SPIN("Spin"), BUZZ("Buzz"),
 }
+
+/** A key rule's own vibration, instead of the general one. */
+@Serializable
+data class Vibe(
+    /** false = this press doesn't vibrate at all. */
+    val on: Boolean = true,
+    val style: HapticStyle = HapticStyle.CLICK,
+    val strength: Int = 70,
+    /** "on, off, on, …" in ms. When set, it's used instead of [style]. */
+    val pattern: String = "",
+)
 
 /** Vibration feedback. [Config.vibrate] stays the switch for key rules. */
 @Serializable

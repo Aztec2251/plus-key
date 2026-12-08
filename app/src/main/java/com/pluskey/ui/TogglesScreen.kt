@@ -21,7 +21,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -214,15 +213,30 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                 }
                 val isSwitch = !cycle && offCmd.isNotBlank()
                 Text(if (isSwitch && offIcon != null) "Icon when on" else "Icon", style = MaterialTheme.typography.labelLarge)
-                IconPicker(icon) { icon = it }
+                IconPicker(icon) { picked ->
+                    // With "different icon when off", picking either half sets the matching pair.
+                    if (isSwitch && offIcon != null) {
+                        val (on, off) = TileIcon.pair(picked)
+                        icon = on; offIcon = off
+                    } else icon = picked
+                }
                 if (isSwitch) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Different icon when off", Modifier.weight(1f))
-                        Switch(offIcon != null, { v -> offIcon = if (v) icon else null })
+                        Switch(offIcon != null, { v ->
+                            if (v) { val (on, off) = TileIcon.pair(icon); icon = on; offIcon = off } else offIcon = null
+                        })
                     }
-                    offIcon?.let { cur ->
-                        Text("Icon when off", style = MaterialTheme.typography.labelLarge)
-                        IconPicker(cur) { offIcon = it }
+                    offIcon?.let { off ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("On", style = MaterialTheme.typography.labelLarge)
+                            M3Icon(painterResource(icon.res), null, Modifier.size(28.dp), tint = MaterialTheme.colorScheme.primary)
+                            Spacer(Modifier.width(12.dp))
+                            Text("Off", style = MaterialTheme.typography.labelLarge)
+                            M3Icon(painterResource(off.res), null, Modifier.size(28.dp))
+                        }
+                        Text("Matched automatically: the off icon is the same picture, crossed out or quieter.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (cycle) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -306,7 +320,7 @@ private fun offerTile(ctx: Context, t: Toggle) {
 fun IconPicker(selected: TileIcon, onPick: (TileIcon) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TileIcon.entries.forEach { i ->
+            TileIcon.entries.filterNot { it.hidden }.forEach { i ->
                 FilterChip(selected == i, { onPick(i) }, {
                     M3Icon(painterResource(i.res), i.label, Modifier.size(18.dp))
                 })

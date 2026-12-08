@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -23,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -221,6 +221,47 @@ fun AlarmChargeCard() {
             )
         }
         Text("Uses your clock app's next alarm. Needs Shizuku.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+fun FlashlightCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cfg by Store.config.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val id = remember { runCatching { com.pluskey.service.Torch.backId(ctx) }.getOrNull() }
+    val max = remember(id) { id?.let { com.pluskey.service.Torch.maxLevel(ctx, it) } ?: 1 }
+    IconSection(R.drawable.ic_t_flashlight, "Flashlight") {
+        if (max <= 1) {
+            Text("This phone's flashlight doesn't have brightness levels.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            PercentSlider("Brightness when it turns on", cfg.torchLevel, 1..100, "%") { v -> Store.update { it.copy(torchLevel = v) } }
+            OutlinedButton({
+                val i = id ?: return@OutlinedButton
+                scope.launch {
+                    com.pluskey.service.Torch.set(ctx, i, true)
+                    kotlinx.coroutines.delay(1500)
+                    com.pluskey.service.Torch.set(ctx, i, false)
+                }
+            }, Modifier.fillMaxWidth()) { Text("Try it") }
+            Text("Used by the Plus Key, quick menu and flow flashlight. ${max} levels on this phone.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun ShizukuCard() {
+    val cfg by Store.config.collectAsState()
+    IconSection(R.drawable.ic_t_shield, "Shizuku") {
+        SwitchRow("Turn off wireless debugging once Shizuku is running", cfg.adbWifiOff) { v ->
+            Store.update { it.copy(adbWifiOff = v) }
+            if (v) com.pluskey.shell.AdbWifi.check()
+        }
+        Text("Shizuku keeps running after wireless debugging is off, and you're not left exposed on the network. " +
+            "Turn wireless debugging back on when you need to start Shizuku again (e.g. after a restart).",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

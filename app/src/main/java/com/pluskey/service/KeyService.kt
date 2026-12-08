@@ -163,7 +163,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     fun homeShowing() = foreground == null || foreground in launcherPkgs
 
     override fun perform(binding: Binding) {
-        Haptics.event(this, Haptics.Event.KEY)
+        val v = binding.vibe
+        if (v != null) Haptics.playVibe(this, v) else Haptics.event(this, Haptics.Event.KEY)
         run(binding.action)
     }
 
@@ -215,9 +216,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             ActionType.VOLUME_UP -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_RAISE, AudioManager.FLAG_SHOW_UI)
             ActionType.VOLUME_DOWN -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
             ActionType.MUTE -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
-            ActionType.FLASHLIGHT -> torchId?.let { id ->
-                runCatching { getSystemService(CameraManager::class.java).setTorchMode(id, !torchOn) }
-            }
+            ActionType.FLASHLIGHT -> torchId?.let { id -> Torch.set(this, id, !torchOn) }
+            ActionType.RINGER_CYCLE, ActionType.RINGER_SOUND, ActionType.RINGER_VIBRATE, ActionType.RINGER_SILENT -> Ringer.set(this, a.type)
             ActionType.CAMERA -> {
                 val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
                 start(Intent(if (locked) MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE else MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))

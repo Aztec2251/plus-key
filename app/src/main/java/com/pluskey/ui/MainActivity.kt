@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +52,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -95,10 +93,11 @@ class MainActivity : ComponentActivity() {
                 colorScheme = darkColorScheme(
                     primary = Color(0xFFFF5A3C), onPrimary = Color.White,
                     background = Color(0xFF101012), surface = Color(0xFF101012),
-                    surfaceVariant = Color(0xFF1C1C20), surfaceContainerHigh = Color(0xFF1C1C20),
+                    surfaceVariant = Color(0x1FFFFFFF), surfaceContainerHigh = Color(0xFF1C1C24),
+                    surfaceContainer = Color(0xFF1A1A20), outline = Color(0x55FFFFFF), outlineVariant = Color(0x33FFFFFF),
                 ),
             ) {
-                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Surface(Modifier.fillMaxSize().glassBackdrop(), color = Color.Transparent) {
                     Screen(resumeTick.intValue)
                 }
             }
@@ -168,6 +167,8 @@ private fun Screen(tick: Int) {
                 Page.TERMINAL -> TerminalScreen()
                 Page.SETTINGS -> {
                     HapticsCard()
+                    FlashlightCard()
+                    ShizukuCard()
                     MusicCard()
                     LockMediaCard()
                 }
@@ -207,11 +208,9 @@ private fun Screen(tick: Int) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
-                Modifier.weight(1f).height(68.dp),
+                Modifier.weight(1f).height(68.dp).glass(RoundedCornerShape(50), Color(0xD914141B)),
                 shape = RoundedCornerShape(50),
-                color = Color(0xFF1C1C22),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                shadowElevation = 8.dp,
+                color = Color.Transparent,
             ) {
                 Row(Modifier.padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Page.entries.filter { it.main }.forEach { p ->
@@ -222,11 +221,10 @@ private fun Screen(tick: Int) {
             val active = menu || !page.main
             Surface(
                 onClick = { menu = !menu },
-                modifier = Modifier.size(68.dp),
+                modifier = Modifier.size(68.dp).glass(CircleShape,
+                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.30f) else Color(0xD914141B)),
                 shape = CircleShape,
-                color = if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.25f) else Color(0xFF1C1C22),
-                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-                shadowElevation = 8.dp,
+                color = Color.Transparent,
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     val rot by animateFloatAsState(if (menu) 90f else 0f, label = "more")
@@ -261,10 +259,9 @@ private fun NavPill(p: Page, selected: Boolean, modifier: Modifier, onClick: () 
 @Composable
 private fun MoreMenu(current: Page, onPick: (Page) -> Unit) {
     Surface(
+        Modifier.glass(RoundedCornerShape(28.dp), Color(0xEB18181F)),
         shape = RoundedCornerShape(28.dp),
-        color = Color(0xFF20202A),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
-        shadowElevation = 12.dp,
+        color = Color.Transparent,
     ) {
         Column(Modifier.padding(vertical = 10.dp).width(IntrinsicSize.Max)) {
             Page.entries.filterNot { it.main }.forEach { p ->
@@ -322,8 +319,18 @@ private fun SetupCard(tick: Int) {
     var refresh by remember { mutableIntStateOf(0) }
     val a11y = remember(tick, refresh) { Setup.accessibilityOn(ctx) }
     val media = remember(tick, refresh) { Setup.mediaAccessOn(ctx) }
+    val background = remember(tick, refresh, shizuku) { Setup.backgroundOk(ctx) }
+    // Ask once, the first time the app is opened without it.
+    LaunchedEffect(shizuku) {
+        val p = ctx.getSharedPreferences("setup", android.content.Context.MODE_PRIVATE)
+        if (!Setup.backgroundOk(ctx) && (shizuku == ShizukuState.READY || !p.getBoolean("asked_background", false))) {
+            p.edit().putBoolean("asked_background", true).apply()
+            Setup.requestBackground(ctx)
+            refresh++
+        }
+    }
 
-    if (a11y && media && shizuku == ShizukuState.READY) {
+    if (a11y && media && background && shizuku == ShizukuState.READY) {
         Section("Status") { StatusRow(true, "Everything's running") }
         return
     }
@@ -339,6 +346,9 @@ private fun SetupCard(tick: Int) {
         }
         StatusRow(media, "Media control access", "Open") {
             ctx.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        StatusRow(background, "Run in background (no battery limits)", "Allow") {
+            scope.launch { Setup.requestBackground(ctx); refresh++ }
         }
         if (shizuku == ShizukuState.READY && !(a11y && media)) {
             Button({ scope.launch { Setup.autoSetup(ctx); refresh++ } }, Modifier.fillMaxWidth()) {
@@ -375,10 +385,12 @@ private fun PlusKeyCard() {
             OutlinedButton({ recording = true }, Modifier.fillMaxWidth()) { Text("Detect it instead") }
         } else {
             Gesture.entries.filter { it != Gesture.TRIPLE || key.tripleEnabled }.forEach { g ->
-                val current = cfg.bindings.firstOrNull { it.keyId == key.id && it.gesture == g && it.appPkg == null && it.state == null }?.action ?: Action()
+                val binding = cfg.bindings.firstOrNull { it.keyId == key.id && it.gesture == g && it.appPkg == null && it.state == null }
+                val current = binding?.action ?: Action()
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.label, Modifier.width(110.dp), style = MaterialTheme.typography.bodyMedium)
+                    Text(g.label, Modifier.width(100.dp), style = MaterialTheme.typography.bodyMedium)
                     ActionChooser(current, Modifier.weight(1f)) { Store.setGlobal(key.id, g, it) }
+                    if (binding != null) VibeButton("Vibration: ${g.label}", binding.vibe) { Store.setVibe(binding.id, it) }
                 }
             }
             KeyTiming(key)
@@ -476,6 +488,7 @@ private fun RulesCard() {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                VibeButton("Vibration: ${key.label} · ${b.gesture.label}", b.vibe) { Store.setVibe(b.id, it) }
                 TextButton({ Store.update { c -> c.copy(bindings = c.bindings.filterNot { it.id == b.id }) } }) { Text("Remove") }
             }
         }
@@ -508,6 +521,7 @@ private fun RuleDialog(onDismiss: () -> Unit) {
     var app by remember { mutableStateOf<String?>(null) }
     var state by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf(Action(ActionType.PLAY_PAUSE)) }
+    var vibe by remember { mutableStateOf<com.pluskey.model.Vibe?>(null) }
     var recording by remember { mutableStateOf(false) }
     var pickingApp by remember { mutableStateOf(false) }
 
@@ -536,6 +550,11 @@ private fun RuleDialog(onDismiss: () -> Unit) {
                 }
                 Text("Do", style = MaterialTheme.typography.labelLarge)
                 ActionChooser(action, Modifier.fillMaxWidth()) { action = it }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (vibe == null) "Vibration: general setting" else "Vibration: its own",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    VibeButton("Vibration for this rule", vibe) { vibe = it }
+                }
             }
         },
         confirmButton = {
@@ -543,7 +562,7 @@ private fun RuleDialog(onDismiss: () -> Unit) {
                 val k = keyId ?: return@TextButton
                 Store.update { c ->
                     c.copy(bindings = c.bindings.filterNot { it.keyId == k && it.gesture == gesture && it.appPkg == app && it.state == state } +
-                        Binding(keyId = k, gesture = gesture, appPkg = app, state = state, action = action))
+                        Binding(keyId = k, gesture = gesture, appPkg = app, state = state, action = action, vibe = vibe))
                 }
                 onDismiss()
             }, enabled = keyId != null) { Text("Save") }

@@ -35,6 +35,28 @@ object Setup {
         return true
     }
 
+    /** Allowed to run in the background (no battery optimization for this app). */
+    fun backgroundOk(ctx: Context) =
+        ctx.getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(ctx.packageName)
+
+    private suspend fun allowBackgroundShell(pkg: String) = ShizukuBridge.exec(
+        "dumpsys deviceidle whitelist +$pkg; cmd appops set $pkg RUN_ANY_IN_BACKGROUND allow; " +
+            "cmd appops set $pkg RUN_IN_BACKGROUND allow; cmd appops set $pkg WAKE_LOCK allow"
+    )
+
+    /** Quietly through Shizuku when it's running, otherwise the system's "Let app always run in background?" prompt. */
+    suspend fun requestBackground(ctx: Context) {
+        if (backgroundOk(ctx)) return
+        if (ShizukuBridge.state.value == com.pluskey.shell.ShizukuState.READY) {
+            allowBackgroundShell(ctx.packageName)
+            if (backgroundOk(ctx)) return
+        }
+        runCatching {
+            ctx.startActivity(android.content.Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                android.net.Uri.parse("package:" + ctx.packageName)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+    }
+
     /**
      * One-tap setup over Shizuku: grants WRITE_SECURE_SETTINGS (so the app can re-enable itself
      * after updates or if the system turns it off), then enables accessibility + media access.
@@ -46,6 +68,7 @@ object Setup {
         ShizukuBridge.exec("appops set $pkg ACCESS_RESTRICTED_SETTINGS allow")
         ShizukuBridge.exec("cmd notification allow_dnd $pkg") // ringer / volume blocks in flows
         ShizukuBridge.exec("appops set $pkg SCHEDULE_EXACT_ALARM allow") // time triggers
+        allowBackgroundShell(pkg)
         ShizukuBridge.exec("cmd notification allow_listener ${ComponentName(ctx, MediaListener::class.java).flattenToString()}")
         enableAccessibilityDirect(ctx)
         return true

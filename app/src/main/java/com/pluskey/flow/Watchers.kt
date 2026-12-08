@@ -31,6 +31,8 @@ import android.provider.Settings
 import com.pluskey.model.Block
 import com.pluskey.model.Flow
 import com.pluskey.model.Store
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Calendar
@@ -66,6 +68,8 @@ object Watchers {
 
         receivers(ctx, types)
         if ("t_wifi" in types) wifi(ctx)
+        if ("t_mobile" in types) mobile(ctx)
+        if ("t_internet" in types) internet(ctx)
         if ("t_headphones" in types) headphones(ctx)
         if ("t_media" in types) media(ctx)
         triggers.filter { it.second.type == "t_setting" }.map { it.second }.forEach { setting(ctx, it) }
@@ -136,12 +140,50 @@ object Watchers {
         }
     }
 
-    // ---------- Wi-Fi ----------
+    // ---------- Wi-Fi, mobile data, internet ----------
+
+    private fun mobile(ctx: Context) {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { main.post { emit("t_mobile", mapOf("state" to "connected")) } }
+            override fun onLost(network: Network) { main.post { emit("t_mobile", mapOf("state" to "disconnected")) } }
+        }
+        cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), cb)
+        undo += { cm.unregisterNetworkCallback(cb) }
+    }
+
+    private fun internet(ctx: Context) {
+        val cm = ctx.getSystemService(ConnectivityManager::class.java)
+        var online: Boolean? = null
+        fun report(now: Boolean) {
+            if (online == now) return
+            val first = online == null
+            online = now
+            if (!first) emit("t_internet", mapOf("state" to if (now) "online" else "offline"))
+        }
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                val ok = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                main.post { report(ok) }
+            }
+            override fun onLost(network: Network) { main.post { report(false) } }
+        }
+        cm.registerDefaultNetworkCallback(cb)
+        undo += { cm.unregisterNetworkCallback(cb) }
+    }
 
     private fun wifi(ctx: Context) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) { main.post { emit("t_wifi", mapOf("state" to "connected")) } }
+            override fun onAvailable(network: Network) {
+                // Look up the network name through Shizuku, then report it as {ssid}.
+                FlowEngine.scope.launch {
+                    delay(800)
+                    val ssid = runCatching { NetInfo.wifi()?.ssid }.getOrNull().orEmpty()
+                    emit("t_wifi", mapOf("state" to "connected", "ssid" to ssid))
+                }
+            }
             override fun onLost(network: Network) { main.post { emit("t_wifi", mapOf("state" to "disconnected")) } }
         }
         cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), cb)

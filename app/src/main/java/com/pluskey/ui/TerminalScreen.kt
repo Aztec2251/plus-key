@@ -8,6 +8,7 @@ import android.os.Build
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +22,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -112,18 +112,71 @@ fun TerminalScreen() {
         }
     }
 
-    if (recent.isNotEmpty()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Recent commands (${recent.size})", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            TextButton({ showRecent = !showRecent }) { Text(if (showRecent) "Hide" else "Show") }
+    val favorites by Terminal.favorites.collectAsState()
+    val font by Terminal.fontSize.collectAsState()
+    val wrap by Terminal.wrap.collectAsState()
+    val style = mono.copy(fontSize = font.sp, lineHeight = (font + 5).sp)
+    val save = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("text/plain"),
+    ) { uri ->
+        if (uri != null) runCatching {
+            ctx.contentResolver.openOutputStream(uri)?.use { it.write(Terminal.transcript().toByteArray()) }
+            android.widget.Toast.makeText(ctx, "Saved", android.widget.Toast.LENGTH_SHORT).show()
         }
-        if (showRecent) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    }
+
+    // One drawer open at a time: recent, favorites, handy commands, options.
+    var drawer by rememberSaveable { mutableStateOf(-1) }
+    val drawers = listOf("Recent", "Favorites", "Handy", "Options")
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        drawers.forEachIndexed { i, l ->
+            FilterChip(drawer == i, { drawer = if (drawer == i) -1 else i },
+                { Text(l, maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                Modifier.weight(1f))
+        }
+    }
+    @Composable
+    fun CommandList(items: List<Pair<String, String>>, empty: String, trailing: @Composable (String) -> Unit) {
+        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(vertical = 4.dp)) {
-                recent.forEach { r ->
-                    Row(Modifier.fillMaxWidth().clickable { cmd = r }.padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(r, style = mono, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        IconButton({ Terminal.forget(r) }) { Icon(painterResource(R.drawable.ic_close), "Forget", Modifier.size(18.dp)) }
+                if (items.isEmpty()) Text(empty, Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                items.forEach { (title, c) ->
+                    Row(Modifier.fillMaxWidth().clickable { cmd = c }.padding(start = 14.dp, top = 4.dp, bottom = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.bodyMedium)
+                            Text(c, style = mono, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                color = if (title.isNotEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified)
+                        }
+                        trailing(c)
                     }
+                }
+            }
+        }
+    }
+    when (drawer) {
+        0 -> CommandList(recent.map { "" to it }, "Commands you run show up here.") { c ->
+            IconButton({ Terminal.forget(c) }) { Icon(painterResource(R.drawable.ic_close), "Forget", Modifier.size(18.dp)) }
+        }
+        1 -> CommandList(favorites.map { "" to it }, "Tap the star on a result to keep its command here.") { c ->
+            IconButton({ Terminal.toggleFavorite(c) }) { Icon(painterResource(R.drawable.ic_t_star), "Remove", Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.primary) }
+        }
+        2 -> CommandList(Terminal.library, "") { c ->
+            IconButton({ cmd = c; Terminal.run(c) }, enabled = !busy) { Icon(painterResource(R.drawable.ic_play), "Run", Modifier.size(20.dp)) }
+        }
+        3 -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Text size $font", Modifier.weight(1f))
+                    OutlinedButton({ Terminal.setFont(font - 1) }) { Text("A−") }
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton({ Terminal.setFont(font + 1) }) { Text("A+") }
+                }
+                SwitchRow("Wrap long lines", wrap) { Terminal.setWrap(it) }
+                OutlinedButton({ save.launch("pluskey-terminal.txt") }, Modifier.fillMaxWidth(), enabled = entries.any { !it.running }) {
+                    Text("Save all output to a file")
                 }
             }
         }
@@ -132,17 +185,15 @@ fun TerminalScreen() {
     if (entries.isNotEmpty()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Output", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            if (entries.size > 1) TextButton({
-                copyText(ctx, entries.filterNot { it.running }.reversed().joinToString("\n\n") { it.asText() }, "Copied everything")
-            }) { Text("Copy all") }
+            if (entries.size > 1) TextButton({ copyText(ctx, Terminal.transcript(), "Copied everything") }) { Text("Copy all") }
             TextButton({ Terminal.clear() }) { Text("Clear") }
         }
     }
-    entries.forEach { e -> OutputCard(e, onReuse = { cmd = e.cmd }) }
+    entries.forEach { e -> OutputCard(e, style, wrap, favorites.contains(e.cmd.trim()), onReuse = { cmd = e.cmd }) }
 }
 
 @Composable
-private fun OutputCard(e: Terminal.Entry, onReuse: () -> Unit) {
+private fun OutputCard(e: Terminal.Entry, mono: TextStyle, wrap: Boolean, fav: Boolean, onReuse: () -> Unit) {
     val ctx = LocalContext.current
     var full by rememberSaveable(e.id) { mutableStateOf(false) }
     Card(
@@ -158,6 +209,10 @@ private fun OutputCard(e: Terminal.Entry, onReuse: () -> Unit) {
                     Icon(painterResource(R.drawable.ic_share), null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text("Share")
                 }
                 Spacer(Modifier.weight(1f))
+                IconButton({ Terminal.toggleFavorite(e.cmd) }) {
+                    Icon(painterResource(R.drawable.ic_t_star), "Favorite", Modifier.size(20.dp),
+                        tint = if (fav) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
+                }
                 IconButton(onReuse) { Icon(painterResource(R.drawable.ic_history), "Edit again", Modifier.size(20.dp)) }
                 if (!e.running) IconButton({ Terminal.remove(e.id) }) {
                     Icon(painterResource(R.drawable.ic_close), "Remove", Modifier.size(18.dp))
@@ -168,7 +223,9 @@ private fun OutputCard(e: Terminal.Entry, onReuse: () -> Unit) {
                     Text("$ " + e.cmd, style = mono, color = MaterialTheme.colorScheme.primary)
                     if (e.output.isNotEmpty()) {
                         val shown = if (full || e.output.length <= PREVIEW) e.output else e.output.take(PREVIEW)
-                        Text(shown, style = mono)
+                        if (wrap) Text(shown, style = mono)
+                        else Text(shown, style = mono, softWrap = false,
+                            modifier = Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()))
                     } else if (!e.running) {
                         Text("(no output)", style = mono, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }

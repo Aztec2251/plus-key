@@ -106,6 +106,7 @@ fun AppPickerDialog(title: String, everywhereOption: Boolean = false, onPick: (S
 private val presetTypes = listOf(
     ActionType.NONE, ActionType.SMART_MEDIA, ActionType.SPOTIFY,
     ActionType.FLASHLIGHT, ActionType.CAMERA, ActionType.OPEN_APP, ActionType.RUN_FLOW, ActionType.QUICK_MENU,
+    ActionType.RINGER_CYCLE,
 )
 
 fun describe(ctx: Context, a: Action): String = when (a.type) {
