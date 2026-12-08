@@ -41,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.pluskey.service.KeyService
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -71,17 +73,19 @@ class ChoiceActivity : ComponentActivity() {
     companion object {
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<Int?>>()
         private val ids = AtomicInteger()
+        /** Where the Plus Key sits on the OnePlus 15: left edge, about a fifth of the way down. */
+        private const val KEY_Y = 0.2f
 
         suspend fun ask(ctx: Context, title: String, options: List<String>, timeoutMs: Long = 60_000): Int? =
             askRich(ctx, title, options.map { Option(it) }, grid = false, timeoutMs = timeoutMs)
 
         /** Shows the popup and waits for a choice: its index, or null if dismissed or timed out. */
-        suspend fun askRich(ctx: Context, title: String, options: List<Option>, grid: Boolean, timeoutMs: Long = 60_000): Int? {
+        suspend fun askRich(ctx: Context, title: String, options: List<Option>, grid: Boolean, timeoutMs: Long = 60_000, fromButton: Boolean = false): Int? {
             val id = ids.incrementAndGet()
             val d = CompletableDeferred<Int?>()
             pending[id] = d
             val i = Intent(ctx, ChoiceActivity::class.java)
-                .putExtra("id", id).putExtra("title", title).putExtra("grid", grid)
+                .putExtra("id", id).putExtra("title", title).putExtra("grid", grid).putExtra("fromButton", fromButton)
                 .putExtra("options", options.map { it.label }.toTypedArray())
                 .putExtra("subs", options.map { it.sub }.toTypedArray())
                 .putExtra("icons", options.map { it.icon }.toTypedArray())
@@ -94,6 +98,7 @@ class ChoiceActivity : ComponentActivity() {
 
     private var id = 0
     private var answered = false
+    private var fromButton = false
     /** Set to false to play the glass panel's exit animation before the window goes. */
     private val visible = mutableStateOf(true)
 
@@ -102,7 +107,7 @@ class ChoiceActivity : ComponentActivity() {
         if (isFinishing) return
         if (visible.value && !isChangingConfigurations && hasWindowFocus()) {
             visible.value = false // fade only the panel; finish once it has gone
-            window.decorView.postDelayed({ closeNow() }, 170)
+            window.decorView.postDelayed({ closeNow() }, 190)
         } else closeNow()
     }
 
@@ -127,6 +132,7 @@ class ChoiceActivity : ComponentActivity() {
             window.attributes = window.attributes.apply { blurBehindRadius = 50 }
         }
         id = intent.getIntExtra("id", 0)
+        fromButton = intent.getBooleanExtra("fromButton", false)
         val title = intent.getStringExtra("title").orEmpty()
         val grid = intent.getBooleanExtra("grid", false)
         val labels = intent.getStringArrayExtra("options")?.toList().orEmpty()
@@ -160,9 +166,38 @@ class ChoiceActivity : ComponentActivity() {
                     .safeDrawingPadding().padding(18.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedVisibility(shown, enter = fadeIn() + scaleIn(initialScale = 0.92f, transformOrigin = TransformOrigin.Center),
-                    exit = androidx.compose.animation.fadeOut(androidx.compose.animation.core.tween(150)) +
-                        androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(150), targetScale = 0.94f)) {
+                val pop = remember { androidx.compose.animation.core.Animatable(0f) }
+                val popY = remember { androidx.compose.animation.core.Animatable(0f) }
+                LaunchedEffect(shown) {
+                    if (shown) {
+                        // Width and height settle on different, bouncy springs: the panel stretches past
+                        // its size, squashes back and wobbles into place, like the ColorOS shade.
+                        launch { popY.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.42f, stiffness = 300f)) }
+                        pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 520f))
+                    } else {
+                        launch { popY.animateTo(0f, androidx.compose.animation.core.tween(170)) }
+                        pop.animateTo(0f, androidx.compose.animation.core.tween(170))
+                    }
+                }
+                var panelSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+                Box(
+                    Modifier
+                        // Measured before the scale is applied, so the glass always lines up with the real screen.
+                        .onGloballyPositioned { panelPos = it.positionInWindow(); panelSize = it.size }
+                        .graphicsLayer {
+                            val v = pop.value
+                            val vy = popY.value
+                            if (fromButton && panelSize.width > 0) {
+                                // Grow out of the Plus Key on the left edge, and shrink back into it.
+                                scaleX = 0.05f + 0.95f * v; scaleY = 0.05f + 0.95f * vy
+                                transformOrigin = TransformOrigin(-panelPos.x / panelSize.width,
+                                    (win.height * KEY_Y - panelPos.y) / panelSize.height)
+                            } else {
+                                scaleX = 0.9f + 0.1f * v; scaleY = 0.9f + 0.1f * vy
+                            }
+                            alpha = (v * 1.8f).coerceIn(0f, 1f)
+                        },
+                ) {
                     val shape = RoundedCornerShape(34.dp)
                     val glassMod = if (liquid && win.width > 0) with(density) {
                         Modifier.liquidGlass(soft!!, panelPos.x, panelPos.y, win.width.toFloat(), win.height.toFloat(),
@@ -175,7 +210,6 @@ class ChoiceActivity : ComponentActivity() {
                     ) {
                         Column(
                             Modifier.fillMaxWidth().heightIn(max = 620.dp)
-                                .onGloballyPositioned { panelPos = it.positionInWindow() }
                                 .clip(shape).then(glassMod)
                                 .clickable(remember { MutableInteractionSource() }, null) {} // taps inside don't close it
                                 .padding(20.dp),
