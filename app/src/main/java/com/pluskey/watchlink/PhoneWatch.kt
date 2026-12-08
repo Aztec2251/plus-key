@@ -1,0 +1,174 @@
+package com.pluskey.watchlink
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.Ringtone
+import android.media.RingtoneManager
+import android.view.KeyEvent
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.MessageEvent
+import com.google.android.gms.wearable.WearableListenerService
+import com.pluskey.R
+import com.pluskey.flow.FlowEngine
+import com.pluskey.model.Action
+import com.pluskey.model.ActionType
+import com.pluskey.model.Store
+import com.pluskey.service.KeyService
+import com.pluskey.toggles.Toggles
+import com.pluskey.watch.PhoneInfo
+import com.pluskey.watch.PhoneRequest
+import com.pluskey.watch.WatchActionType
+import com.pluskey.watch.WatchApp
+import com.pluskey.watch.WatchConfig
+import com.pluskey.watch.WatchJson
+import com.pluskey.watch.WatchLink
+import com.pluskey.watch.WatchPaths
+import com.pluskey.watch.WatchStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.ListSerializer
+
+/** The phone's side of the watch companion: synced watch config, the watch's apps, and running watch requests. */
+object PhoneWatch {
+    lateinit var store: WatchStore
+    private lateinit var app: Context
+    val apps = MutableStateFlow<List<WatchApp>>(emptyList())
+    val connected = MutableStateFlow<List<String>>(emptyList())
+
+    @OptIn(FlowPreview::class)
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        store = WatchStore(app)
+        FlowEngine.scope.launch {
+            refresh()
+            // Keep the watch's list of phone toggles and flows current.
+            Store.config.map { c -> c.toggles.map { it.id to it.title } to c.flows.map { it.name } }
+                .distinctUntilChanged().debounce(1500).collect { (t, f) ->
+                    WatchLink.put(app, WatchPaths.PHONE_INFO, WatchJson.encodeToString(PhoneInfo.serializer(), PhoneInfo(t, f)))
+                }
+        }
+    }
+
+    /** Re-reads everything from the watch. */
+    suspend fun refresh() {
+        connected.value = WatchLink.connected(app)
+        store.pull()
+        WatchLink.getAll(app, WatchPaths.WATCH_APPS).firstOrNull()?.let(::takeApps)
+    }
+
+    fun takeApps(json: String) {
+        runCatching { apps.value = WatchJson.decodeFromString(ListSerializer(WatchApp.serializer()), json) }
+    }
+
+    /** Asks the watch to open its "press a button" screen. */
+    suspend fun learn(): Boolean = WatchLink.send(app, WatchPaths.LEARN) > 0
+
+    /** Something the watch asked the phone to do. Returns a short reply for the watch. */
+    suspend fun handle(ctx: Context, r: PhoneRequest): String? {
+        val svc = KeyService.instance
+        suspend fun action(a: Action): String? = withContext(Dispatchers.Main) {
+            if (svc == null) "Turn on PlusKey's button access on the phone" else { svc.run(a); null }
+        }
+        return when (r.type) {
+            WatchActionType.PHONE_TOGGLE -> {
+                val t = Store.current.toggles.firstOrNull { it.id == r.arg } ?: return "That toggle is gone"
+                val res = Toggles.flip(ctx, t)
+                if (res.ok) "${t.title}: " + (if (t.isCycle) Toggles.valueLabel(t) else if (Toggles.isOn(t)) "on" else "off")
+                else "${t.title} failed"
+            }
+            WatchActionType.PHONE_FLOW -> if (withContext(Dispatchers.Main) { FlowEngine.startByName(r.arg) }) "Running ${r.arg}" else "No flow called ${r.arg}"
+            WatchActionType.PHONE_PLAY_PAUSE -> media(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            WatchActionType.PHONE_NEXT -> media(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)
+            WatchActionType.PHONE_PREVIOUS -> media(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            WatchActionType.PHONE_FLASHLIGHT -> action(Action(ActionType.FLASHLIGHT))
+            WatchActionType.PHONE_ACTION -> runCatching { WatchJson.decodeFromString(Action.serializer(), r.arg) }.getOrNull()
+                ?.let { action(it) } ?: "That action couldn't be read"
+            WatchActionType.FIND_PHONE -> Finder.toggle(ctx)
+            else -> null
+        }
+    }
+
+    private fun media(ctx: Context, code: Int): String? {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+        return null
+    }
+}
+
+/** "Find my phone": rings at full alarm volume until stopped (from the watch again, or the notification). */
+object Finder {
+    private var ring: Ringtone? = null
+    private var oldVolume = -1
+    const val STOP = "com.pluskey.FIND_STOP"
+
+    fun toggle(ctx: Context): String = if (ring?.isPlaying == true) { stop(ctx); "Stopped" } else { start(ctx); "Ringing your phone" }
+
+    private fun start(ctx: Context) {
+        val am = ctx.getSystemService(AudioManager::class.java)
+        oldVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
+        am.setStreamVolume(AudioManager.STREAM_ALARM, am.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
+        val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM) ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+        ring = RingtoneManager.getRingtone(ctx, uri)?.apply {
+            audioAttributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
+            isLooping = true
+            play()
+        }
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("find", "Find my phone", NotificationManager.IMPORTANCE_HIGH))
+        val stop = PendingIntent.getBroadcast(ctx, 9201, Intent(STOP).setPackage(ctx.packageName), PendingIntent.FLAG_IMMUTABLE)
+        runCatching {
+            nm.notify(9201, android.app.Notification.Builder(ctx, "find").setSmallIcon(R.drawable.ic_launcher_mono)
+                .setContentTitle("Found it?").setContentText("Tap to stop the ringing").setContentIntent(stop)
+                .setDeleteIntent(stop).setOngoing(true).build())
+        }
+    }
+
+    fun stop(ctx: Context) {
+        ring?.stop(); ring = null
+        if (oldVolume >= 0) ctx.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_ALARM, oldVolume, 0)
+        oldVolume = -1
+        ctx.getSystemService(NotificationManager::class.java).cancel(9201)
+    }
+}
+
+class FinderStopReceiver : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) { if (i.action == Finder.STOP) Finder.stop(ctx) }
+}
+
+/** Messages and synced data from the watch. */
+class PhoneWearService : WearableListenerService() {
+    override fun onMessageReceived(e: MessageEvent) {
+        if (e.path != WatchPaths.RUN) return
+        val req = runCatching { WatchJson.decodeFromString(PhoneRequest.serializer(), String(e.data)) }.getOrNull() ?: return
+        val ctx = applicationContext
+        FlowEngine.scope.launch {
+            val reply = runCatching { PhoneWatch.handle(ctx, req) }.getOrElse { "Failed: ${it.message}" }
+            if (reply != null) WatchLink.send(ctx, WatchPaths.RESULT, reply)
+        }
+    }
+
+    override fun onDataChanged(events: DataEventBuffer) {
+        events.forEach { ev ->
+            if (ev.type != DataEvent.TYPE_CHANGED) return@forEach
+            val json = WatchLink.jsonOf(ev.dataItem) ?: return@forEach
+            when (ev.dataItem.uri.path) {
+                WatchPaths.CONFIG -> runCatching { PhoneWatch.store.adopt(WatchJson.decodeFromString(WatchConfig.serializer(), json)) }
+                WatchPaths.WATCH_APPS -> PhoneWatch.takeApps(json)
+            }
+        }
+    }
+}

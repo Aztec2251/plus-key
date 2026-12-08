@@ -15,8 +15,8 @@ android {
         applicationId = "com.pluskey"
         minSdk = 31
         targetSdk = 36
-        versionCode = 59
-        versionName = "2.52"
+        versionCode = 60
+        versionName = "2.60"
     }
 
     buildFeatures {
@@ -57,5 +57,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
+    implementation(project(":watchmodel"))
     testImplementation("junit:junit:4.13.2")
 }

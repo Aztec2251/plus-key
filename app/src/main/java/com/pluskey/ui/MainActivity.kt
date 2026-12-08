@@ -114,12 +114,10 @@ private enum class Page(val label: String, val icon: Int, val about: String = ""
     FLOWS("Flows", R.drawable.ic_t_flow, main = true),
     PLUSKEY("Plus Key", R.drawable.ic_plus, main = true),
     TERMINAL("Terminal", R.drawable.ic_terminal, main = true),
-    SETTINGS("Settings", R.drawable.ic_t_settings, "Vibration, music and lock screen"),
-    LOOK("Look", R.drawable.ic_t_palette, "Colors, background picture, panels"),
+    SETTINGS("Settings", R.drawable.ic_t_settings, "Look, vibration, music, backup and tools"),
     BATTERY("Battery", R.drawable.ic_t_charging, "Charging, idle saver, limits per app"),
     REFRESH("Refresh rate", R.drawable.ic_t_monitor, "60 Hz or high, per app and for system UI"),
-    BACKUP("Backup", R.drawable.ic_t_download, "Export or import everything"),
-    TOOLS("Tools", R.drawable.ic_t_wrench, "Button tester and screen capture"),
+    WATCH("Watch", R.drawable.ic_t_watch, "Map your Wear OS watch's buttons"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -164,8 +162,8 @@ private fun Screen(tick: Int) {
                     QuickMenuCard()
                 }
                 Page.TERMINAL -> TerminalScreen()
-                Page.LOOK -> LookScreen()
                 Page.SETTINGS -> {
+                    GroupTitle("General")
                     HapticsCard()
                     FlashlightCard()
                     ShizukuCard()
@@ -175,15 +173,18 @@ private fun Screen(tick: Int) {
                     AppDisplayCard()
                     MusicCard()
                     LockMediaCard()
-                }
-                Page.BATTERY -> BatteryDashboard()
-                Page.BACKUP -> BackupCard()
-                Page.REFRESH -> RefreshScreen()
-                Page.TOOLS -> {
+                    GroupTitle("Look")
+                    LookScreen()
+                    GroupTitle("Backup")
+                    BackupCard()
+                    GroupTitle("Tools")
                     CrashCard()
                     ButtonTesterCard()
                     ScreenCaptureCard()
                 }
+                Page.BATTERY -> BatteryDashboard()
+                Page.REFRESH -> RefreshScreen()
+                Page.WATCH -> WatchScreen()
             }
             Spacer(Modifier.height(if (keyboard) 8.dp else 96.dp))
         }
@@ -881,3 +882,8 @@ private fun ButtonTesterCard() {
 
 /** Bump to scroll the current page back to the top (e.g. when a page opens a detail view). */
 object ScrollTop { var n by androidx.compose.runtime.mutableIntStateOf(0) }
+
+/** A small heading that splits a long page into groups. */
+@Composable
+fun GroupTitle(t: String) = Text(t.uppercase(), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+    color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 10.dp, start = 4.dp))
