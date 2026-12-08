@@ -33,6 +33,30 @@ class KeyGlow(private val ctx: Context) {
         fun refresh() { active?.view?.invalidate() }
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var shader: Any? = null
+        private val shaderWorks: Boolean by lazy {
+            android.os.Build.VERSION.SDK_INT >= 33 && runCatching { android.graphics.RuntimeShader(SRC) }.isSuccess
+        }
+        private const val SRC = """
+uniform float2 key;
+uniform float halfLen;
+uniform float reach;
+uniform float peak;
+uniform float fall;
+uniform float core;
+layout(color) uniform half4 tint;
+
+half4 main(float2 xy) {
+    float dy = max(abs(xy.y - key.y) - halfLen, 0.0);
+    float d = length(float2(xy.x - key.x, dy)) / reach;
+    if (d >= 1.0) return half4(0.0);
+    float f = pow(1.0 - d, fall);
+    float a = clamp(peak * f, 0.0, 1.0);
+    float w = clamp(core * pow(1.0 - d, fall * 3.0), 0.0, 1.0);
+    half3 rgb = mix(tint.rgb, half3(1.0), half(w));
+    return half4(rgb * half(a), half(a));
+}
+"""
         private fun a(c: Int, alpha: Float) = (c and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
 
         /** Draws the light at [level] (0..1) on a w×h canvas. Shared by the overlay and the Look page preview. */
@@ -51,6 +75,25 @@ class KeyGlow(private val ctx: Context) {
             val stops = FloatArray(n) { it / (n - 1f) }
             val colors = IntArray(n) { a(color, peak * (1f - stops[it]).pow(p)) }
             val top = cy - half; val bottom = cy + half
+            if (android.os.Build.VERSION.SDK_INT >= 33 && shaderWorks) {
+                // One smooth shader: no seams between the strip and its rounded ends.
+                val r = android.graphics.Color.red(color) / 255f; val g = android.graphics.Color.green(color) / 255f
+                val b = android.graphics.Color.blue(color) / 255f
+                val lum = 0.2126f * r + 0.7152f * g + 0.0722f * b
+                val sh = (shader as? android.graphics.RuntimeShader) ?: android.graphics.RuntimeShader(SRC).also { shader = it }
+                sh.setFloatUniform("key", 0f, cy)
+                sh.setFloatUniform("halfLen", half)
+                sh.setFloatUniform("reach", reach)
+                // Colored light reads dimmer than white at the same strength, so darker colors get a boost.
+                sh.setFloatUniform("peak", peak * (1f + 0.8f * (1f - lum)))
+                sh.setFloatUniform("fall", p)
+                // A white-hot core right at the key, like a real colored light.
+                sh.setFloatUniform("core", 0.45f * (1f - lum))
+                sh.setColorUniform("tint", color or 0xFF000000.toInt())
+                paint.shader = sh
+                canvas.drawRect(0f, top - reach, reach, bottom + reach, paint)
+                return
+            }
             // Along the strip: straight out from the edge.
             paint.shader = android.graphics.LinearGradient(0f, 0f, reach, 0f, colors, stops, Shader.TileMode.CLAMP)
             canvas.drawRect(0f, top, reach, bottom, paint)
