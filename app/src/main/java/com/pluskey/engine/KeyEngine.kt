@@ -58,10 +58,13 @@ class KeyEngine(private val host: Host) {
         val st = host.screenState()
         return c.flows.filter { it.enabled }.flatMap { f -> f.triggers.filter { it.on && it.type == "t_key" } }
             .filter { (it.p["state"] ?: "any").let { s -> s == "any" || s == st } }
-            .mapNotNull { t -> Gesture.entries.firstOrNull { it.name == (t.p["gesture"] ?: "SINGLE") } }
+            .mapNotNull { t -> Gesture.entries.firstOrNull { it.name == (t.p["gesture"] ?: "SINGLE") && !it.pattern } }
             .filter { key.tripleEnabled || it != Gesture.TRIPLE }
             .toSet()
     }
+
+    /** Every press sequence something listens for on this key. */
+    private fun wantedCodes(key: KeyConfig): Set<String> = rulesFor(key).map { it.pressCode }.toSet() + wanted(key).map { it.code }
 
     private fun wanted(key: KeyConfig) = rulesFor(key).map { it.gesture }.toSet() + flowGestures(key) +
         (if (key.id == Store.current.plusKeyId && Store.current.gaming.plusAction.type != com.pluskey.model.ActionType.NONE &&
@@ -79,7 +82,7 @@ class KeyEngine(private val host: Host) {
         val key = Store.current.keyByScan(scan) ?: return
         val s = states.getOrPut(scan) { PressState() }
 
-        if (key.patterns && wanted(key).any { it.pattern }) { onPatternKey(key, s, down, consumed); return }
+        if (key.patterns && wantedCodes(key).any { it !in com.pluskey.model.PressCode.standard }) { onPatternKey(key, s, down, consumed); return }
 
         if (down) {
             if (s.pressed) return // auto-repeat or duplicate
@@ -158,23 +161,25 @@ class KeyEngine(private val host: Host) {
         s.longTask?.let(handler::removeCallbacks)
         val held = android.os.SystemClock.uptimeMillis() - s.downAt
         s.seq += if (held >= key.longPressMs) "L" else "S"
-        val codes = wanted(key).map { it.code }
+        val codes = wantedCodes(key)
         val seq = s.seq
         val wasConsumed = s.consumed
         val finish = Runnable {
             s.seq = ""; s.finishTask = null
-            val g = Gesture.forCode(seq)
-            if (g != null && (key.tripleEnabled || g != Gesture.TRIPLE)) fire(key, g, wasConsumed)
+            if (seq != "SSS" || key.tripleEnabled) fireCode(key, seq, wasConsumed)
         }
-        if (codes.none { it.length > seq.length && it.startsWith(seq) } || seq.length >= 4) finish.run()
+        if (codes.none { it.length > seq.length && it.startsWith(seq) } || seq.length >= com.pluskey.model.PressCode.MAX) finish.run()
         else { s.finishTask = finish; handler.postDelayed(finish, key.multiClickMs.toLong()) }
     }
 
-    private fun fire(key: KeyConfig, gesture: Gesture, consumed: Boolean) {
+    private fun fire(key: KeyConfig, gesture: Gesture, consumed: Boolean) = fireCode(key, gesture.code, consumed)
+
+    private fun fireCode(key: KeyConfig, code: String, consumed: Boolean) {
+        val gesture = Gesture.forCode(code)
         val fg = host.foregroundPkg()
         val st = host.screenState()
         if (gesture == Gesture.TRIPLE && !key.tripleEnabled) return
-        val rules = Store.current.bindings.filter { it.keyId == key.id && it.gesture == gesture && (it.state == null || it.state == st) }
+        val rules = Store.current.bindings.filter { it.keyId == key.id && it.pressCode == code && (it.state == null || it.state == st) }
         // Most specific wins: app + screen state, app, screen state, then everywhere.
         // Gaming mode can give the Plus Key's single press a different job.
         val gameAction = Store.current.gaming.plusAction
@@ -184,12 +189,12 @@ class KeyEngine(private val host: Host) {
             ?: rules.firstOrNull { it.appPkg != null && it.appPkg == fg }
             ?: rules.firstOrNull { it.appPkg == null && it.state != null }
             ?: rules.firstOrNull { it.appPkg == null }
-        val flowWants = gesture in flowGestures(key)
-        if (flowWants) com.pluskey.flow.FlowEngine.emit("t_key", mapOf("gesture" to gesture.name, "state" to st))
+        val flowWants = gesture != null && gesture in flowGestures(key)
+        if (flowWants) com.pluskey.flow.FlowEngine.emit("t_key", mapOf("gesture" to gesture!!.name, "state" to st))
         when {
             rule != null -> host.perform(rule)
             flowWants -> com.pluskey.service.KeyService.instance?.let { com.pluskey.service.Haptics.event(it, com.pluskey.service.Haptics.Event.KEY) }
-            consumed -> host.passthrough(key, gesture)
+            consumed && gesture != null -> host.passthrough(key, gesture)
         }
     }
 }

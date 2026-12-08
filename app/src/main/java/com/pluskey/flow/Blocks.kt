@@ -479,7 +479,7 @@ object Blocks {
         // =========================== GENERAL ===========================
         trig("t_boot", "Phone started", Cat.GENERAL, desc = "After a reboot.")
         trig("t_key", "Plus Key pressed", Cat.GENERAL,
-            choice("gesture", "Press", *com.pluskey.model.Gesture.entries.map { it.name to it.label }.toTypedArray()),
+            choice("gesture", "Press", *com.pluskey.model.Gesture.entries.filter { !it.pattern }.map { it.name to it.label }.toTypedArray()),
             choice("state", "Only when", "any" to "Any time", "off" to "Screen off", "locked" to "Lock screen", "unlocked" to "Unlocked"),
             desc = "Runs the flow on that press. If the press also has a rule on the Plus Key page, both happen.",
             match = { b, d -> (b.p["gesture"] ?: "SINGLE") == d["gesture"] && (b.p["state"] ?: "any").let { it == "any" || it == d["state"] } })

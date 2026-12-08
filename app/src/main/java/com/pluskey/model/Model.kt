@@ -32,12 +32,22 @@ enum class Gesture(val label: String, val clicks: Int, val code: String, val pat
     LONG_LONG("Long, long  ▬ ▬", 2, "LL", true),
     SHORT_SHORT_LONG("Short, short, long  • • ▬", 3, "SSL", true),
     SHORT_LONG_SHORT("Short, long, short  • ▬ •", 3, "SLS", true),
-    LONG_SHORT_SHORT("Long, short, short  ▬ • •", 3, "LSS", true);
+    LONG_SHORT_SHORT("Long, short, short  ▬ • •", 3, "LSS", true),
+    /** A pattern you build yourself; its order of shorts and longs is in [Binding.code]. */
+    PATTERN("Pattern", 0, "", true);
 
     companion object {
         fun forClicks(n: Int) = when (n) { 1 -> SINGLE; 2 -> DOUBLE; else -> TRIPLE }
-        fun forCode(c: String) = entries.firstOrNull { it.code == c }
+        /** The standard press for a code (single, double, triple, hold, press then hold), if it is one. */
+        fun forCode(c: String) = entries.firstOrNull { !it.pattern && it.code == c }
     }
+}
+
+/** Press codes: "S" short, "L" long, e.g. "SLS". */
+object PressCode {
+    val standard = setOf("S", "SS", "SSS", "L", "SL")
+    const val MAX = 8
+    fun show(c: String) = c.map { if (it == 'S') "•" else "▬" }.joinToString(" ")
 }
 
 enum class ActionType(val label: String) {
@@ -312,7 +322,13 @@ data class Binding(
     val action: Action,
     /** Its own vibration; null = the general setting. */
     val vibe: Vibe? = null,
-)
+    /** For [Gesture.PATTERN]: the order of short (S) and long (L) presses. */
+    val code: String? = null,
+) {
+    /** The press sequence this rule answers to. */
+    val pressCode: String get() = code ?: gesture.code
+    val pressLabel: String get() = if (gesture.pattern) PressCode.show(pressCode) else gesture.label
+}
 
 @Serializable
 data class Config(

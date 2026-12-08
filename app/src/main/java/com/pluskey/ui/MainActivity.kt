@@ -402,7 +402,7 @@ private fun PlusKeyCard() {
             Button({ usePlusKey(735, 0) }, Modifier.fillMaxWidth()) { Text("Use OnePlus 15 Plus Key (scan code 735)") }
             OutlinedButton({ recording = true }, Modifier.fillMaxWidth()) { Text("Detect it instead") }
         } else {
-            Gesture.entries.filter { (it != Gesture.TRIPLE || key.tripleEnabled) && (!it.pattern || key.patterns) }.forEach { g ->
+            Gesture.entries.filter { (it != Gesture.TRIPLE || key.tripleEnabled) && !it.pattern }.forEach { g ->
                 val binding = cfg.bindings.firstOrNull { it.keyId == key.id && it.gesture == g && it.appPkg == null && it.state == null }
                 val current = binding?.action ?: Action()
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -411,6 +411,7 @@ private fun PlusKeyCard() {
                     if (binding != null) VibeButton("Vibration: ${g.label}", binding.vibe) { Store.setVibe(binding.id, it) }
                 }
             }
+            if (key.patterns) PatternRules(key)
             KeyTiming(key)
             Row {
                 TextButton({ recording = true }) { Text("Re-detect") }
@@ -558,8 +559,8 @@ private fun KeyTiming(key: KeyConfig) {
     SwitchRow("Press patterns (Morse style: short and long presses)", key.patterns) { v ->
         Store.update { c -> c.copy(keys = c.keys.map { if (it.id == key.id) it.copy(patterns = v) else it }) }
     }
-    if (key.patterns) Text("A press held past the hold time counts as long (you'll feel a tick). With a pattern mapped, " +
-        "Hold fires when you let go instead of while held.", style = MaterialTheme.typography.bodySmall,
+    if (key.patterns) Text("A press held past the hold time counts as long (you'll feel a tick). Build your own patterns " +
+        "above with Add a pattern. While you have one, Hold fires when you let go instead of while held.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
     TimingSlider("Wait for next press", key.multiClickMs, 150..1000) { v ->
         Store.update { c -> c.copy(keys = c.keys.map { if (it.id == key.id) it.copy(multiClickMs = v) else it }) }
@@ -567,6 +568,89 @@ private fun KeyTiming(key: KeyConfig) {
     TimingSlider("Hold time", key.longPressMs, 200..1500) { v ->
         Store.update { c -> c.copy(keys = c.keys.map { if (it.id == key.id) it.copy(longPressMs = v) else it }) }
     }
+}
+
+/** Your own press patterns for a key (everywhere): build each one from shorts and longs. */
+@Composable
+private fun PatternRules(key: KeyConfig) {
+    val cfg by Store.config.collectAsState()
+    val mine = cfg.bindings.filter { it.keyId == key.id && it.gesture.pattern && it.appPkg == null && it.state == null }
+    var editing by remember { mutableStateOf<Binding?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    val taken = cfg.bindings.filter { it.keyId == key.id && it.appPkg == null && it.state == null }.map { it.pressCode }.toSet()
+
+    Text("Your patterns", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+    if (mine.isEmpty()) Text("None yet. Add one and pick its shorts and longs.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
+    mine.forEach { b ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton({ editing = b }, Modifier.width(118.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                Text(b.pressLabel, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+            }
+            ActionChooser(b.action, Modifier.weight(1f)) { a ->
+                Store.update { c -> c.copy(bindings = c.bindings.map { if (it.id == b.id) it.copy(action = a) else it }) }
+            }
+            VibeButton("Vibration: ${b.pressLabel}", b.vibe) { Store.setVibe(b.id, it) }
+            TextButton({ Store.update { c -> c.copy(bindings = c.bindings.filterNot { it.id == b.id }) } },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("✕") }
+        }
+    }
+    OutlinedButton({ adding = true }, Modifier.fillMaxWidth()) { Text("Add a pattern") }
+
+    if (adding) PatternDialog("", taken) { code ->
+        adding = false
+        if (code != null) Store.update { c ->
+            c.copy(bindings = c.bindings + Binding(keyId = key.id, gesture = Gesture.PATTERN, code = code, action = Action(ActionType.FLASHLIGHT)))
+        }
+    }
+    editing?.let { b ->
+        PatternDialog(b.pressCode, taken - b.pressCode) { code ->
+            editing = null
+            if (code != null) Store.update { c ->
+                c.copy(bindings = c.bindings.map { if (it.id == b.id) it.copy(gesture = Gesture.PATTERN, code = code) else it })
+            }
+        }
+    }
+}
+
+/** Build a press pattern: tap Short or Long in order. Returns the code ("SLS"), or null if cancelled. */
+@Composable
+fun PatternDialog(initial: String, taken: Set<String>, onDone: (String?) -> Unit) {
+    var code by remember { mutableStateOf(initial) }
+    val problem = when {
+        code.length < 2 -> "Use at least two presses."
+        code in com.pluskey.model.PressCode.standard -> "That's the same as " +
+            (Gesture.forCode(code)?.label?.lowercase() ?: "a normal press") + ". Use that row instead."
+        code in taken -> "You already have this pattern."
+        else -> null
+    }
+    AlertDialog(
+        onDismissRequest = { onDone(null) },
+        title = { Text("Build a pattern") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("Tap the presses in order. A long press is one held past the key's hold time.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
+                    Text(if (code.isEmpty()) "—" else com.pluskey.model.PressCode.show(code),
+                        style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button({ code += "S" }, Modifier.weight(1f), enabled = code.length < com.pluskey.model.PressCode.MAX) { Text("•  Short") }
+                    Button({ code += "L" }, Modifier.weight(1f), enabled = code.length < com.pluskey.model.PressCode.MAX) { Text("▬  Long") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton({ code = code.dropLast(1) }, Modifier.weight(1f), enabled = code.isNotEmpty()) { Text("⌫  Undo") }
+                    OutlinedButton({ code = "" }, Modifier.weight(1f), enabled = code.isNotEmpty()) { Text("Clear") }
+                }
+                problem?.takeIf { code.isNotEmpty() }?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = { TextButton({ onDone(code) }, enabled = problem == null) { Text("Save") } },
+        dismissButton = { TextButton({ onDone(null) }) { Text("Cancel") } },
+    )
 }
 
 // ---------------- per-app rules & other buttons ----------------
@@ -588,14 +672,14 @@ private fun RulesCard() {
             val key = cfg.key(b.keyId) ?: return@forEach
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("${key.label} · ${b.gesture.label}", style = MaterialTheme.typography.bodyMedium)
+                    Text("${key.label} · ${b.pressLabel}", style = MaterialTheme.typography.bodyMedium)
                     Text(
                         (b.appPkg?.let { "In " + Apps.label(ctx, it) } ?: "Everywhere") +
                             (b.state?.let { " · " + stateLabels[it]?.lowercase() } ?: "") + " → " + describe(ctx, b.action),
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                VibeButton("Vibration: ${key.label} · ${b.gesture.label}", b.vibe) { Store.setVibe(b.id, it) }
+                VibeButton("Vibration: ${key.label} · ${b.pressLabel}", b.vibe) { Store.setVibe(b.id, it) }
                 TextButton({ Store.update { c -> c.copy(bindings = c.bindings.filterNot { it.id == b.id }) } }) { Text("Remove") }
             }
         }
@@ -625,6 +709,8 @@ private fun RuleDialog(onDismiss: () -> Unit) {
     val cfg by Store.config.collectAsState()
     var keyId by remember { mutableStateOf(cfg.plusKeyId ?: cfg.keys.firstOrNull()?.id) }
     var gesture by remember { mutableStateOf(Gesture.SINGLE) }
+    var code by remember { mutableStateOf<String?>(null) }
+    var building by remember { mutableStateOf(false) }
     var app by remember { mutableStateOf<String?>(null) }
     var state by remember { mutableStateOf<String?>(null) }
     var action by remember { mutableStateOf(Action(ActionType.PLAY_PAUSE)) }
@@ -643,9 +729,12 @@ private fun RuleDialog(onDismiss: () -> Unit) {
                 }
                 Text("Press", style = MaterialTheme.typography.labelLarge)
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Gesture.entries.filter { !it.pattern || cfg.key(keyId ?: "")?.patterns == true }.forEach { g ->
-                        FilterChip(gesture == g, { gesture = g }, { Text(g.label.removeSuffix(" press")) })
+                    Gesture.entries.filter { !it.pattern }.forEach { g ->
+                        FilterChip(gesture == g, { gesture = g; code = null }, { Text(g.label.removeSuffix(" press")) })
                     }
+                    if (cfg.key(keyId ?: "")?.patterns == true)
+                        FilterChip(gesture == Gesture.PATTERN, { building = true },
+                            { Text(code?.let { com.pluskey.model.PressCode.show(it) } ?: "Pattern…") })
                 }
                 Text("When", style = MaterialTheme.typography.labelLarge)
                 OutlinedButton({ pickingApp = true }, Modifier.fillMaxWidth()) {
@@ -668,8 +757,9 @@ private fun RuleDialog(onDismiss: () -> Unit) {
             TextButton({
                 val k = keyId ?: return@TextButton
                 Store.update { c ->
-                    c.copy(bindings = c.bindings.filterNot { it.keyId == k && it.gesture == gesture && it.appPkg == app && it.state == state } +
-                        Binding(keyId = k, gesture = gesture, appPkg = app, state = state, action = action, vibe = vibe))
+                    val nb = Binding(keyId = k, gesture = gesture, appPkg = app, state = state, action = action, vibe = vibe,
+                        code = if (gesture == Gesture.PATTERN) code else null)
+                    c.copy(bindings = c.bindings.filterNot { it.keyId == k && it.pressCode == nb.pressCode && it.appPkg == app && it.state == state } + nb)
                 }
                 onDismiss()
             }, enabled = keyId != null) { Text("Save") }
@@ -683,6 +773,10 @@ private fun RuleDialog(onDismiss: () -> Unit) {
     }, onDismiss = { recording = false })
 
     if (pickingApp) AppPickerDialog("Only in…", everywhereOption = true, onPick = { app = it; pickingApp = false }, onDismiss = { pickingApp = false })
+    if (building) PatternDialog(code ?: "", emptySet()) { c ->
+        building = false
+        if (c != null) { code = c; gesture = Gesture.PATTERN }
+    }
 }
 
 // ---------------- music ----------------
