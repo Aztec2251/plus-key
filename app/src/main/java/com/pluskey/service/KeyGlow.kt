@@ -10,16 +10,51 @@ import android.graphics.Shader
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
+import com.pluskey.model.Look
 import com.pluskey.model.Store
+import kotlin.math.pow
 
 /**
- * A soft accent-colored light that spreads from the Plus Key while it is held and fades when it is
- * let go. Drawn in an accessibility overlay: it never takes touches and needs no extra permission.
+ * A soft light that spreads from the Plus Key while it is held and fades when it is let go.
+ * Drawn in an accessibility overlay: it never takes touches and needs no extra permission.
+ * Its color, brightness, fade, size and position are set on the Look page.
  */
 class KeyGlow(private val ctx: Context) {
     companion object {
-        /** Where the Plus Key sits on the OnePlus 15: left edge, about a fifth of the way down. */
-        const val KEY_Y = 0.2f
+        /** How far down the screen the Plus Key is, 0..1. */
+        fun keyY(look: Look = Store.current.look) = look.lightPos.coerceIn(0, 100) / 100f
+
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private fun a(c: Int, alpha: Float) = (c and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
+
+        /** Draws the light at [level] (0..1) on a w×h canvas. Shared by the overlay and the Look page preview. */
+        fun paint(canvas: Canvas, w: Float, h: Float, level: Float, look: Look) {
+            if (level <= 0.001f || look.lightIntensity <= 0) return
+            val color = (if (look.lightAccent) look.accent else look.lightColor).toInt()
+            val cy = h * keyY(look)
+            val grow = 0.85f + 0.15f * level
+            val rx = w * look.lightWidth.coerceIn(5, 150) / 100f * grow
+            val ry = h * look.lightHeight.coerceIn(3, 80) / 100f * grow
+            val peak = look.lightIntensity.coerceIn(0, 100) / 100f * 0.9f * level
+            // Brightness falls off as (1 - t)^p: a higher fade gives a steeper drop away from the key.
+            val p = 1f + look.lightFade.coerceIn(0, 100) / 100f * 5f
+            val n = 10
+            val stops = FloatArray(n) { it / (n - 1f) }
+            val colors = IntArray(n) { a(color, peak * (1f - stops[it]).pow(p)) }
+            canvas.save()
+            canvas.scale(1f, ry / rx, 0f, cy)
+            paint.shader = RadialGradient(0f, cy, rx, colors, stops, Shader.TileMode.CLAMP)
+            canvas.drawCircle(0f, cy, rx, paint)
+            canvas.restore()
+            // A thin bright sliver right at the edge, where the key is.
+            val sr = w * 0.08f
+            paint.shader = RadialGradient(0f, cy, sr,
+                intArrayOf(a(0xFFFFFFFF.toInt(), 0.4f * peak), a(color, 0.35f * peak), a(color, 0f)),
+                floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
+            canvas.save(); canvas.scale(0.35f, ry / rx * 1.2f, 0f, cy)
+            canvas.drawCircle(0f, cy, sr, paint)
+            canvas.restore()
+        }
     }
 
     private val wm = ctx.getSystemService(WindowManager::class.java)
@@ -28,8 +63,9 @@ class KeyGlow(private val ctx: Context) {
     private var level = 0f
 
     fun press() {
+        if (!Store.current.look.lightOn) return
         val v = view ?: runCatching { add() }.getOrNull() ?: return
-        v.color = Store.current.look.accent.toInt()
+        v.invalidate()
         animateTo(1f, 140) {}
     }
 
@@ -77,28 +113,7 @@ class KeyGlow(private val ctx: Context) {
     }
 
     private class GlowView(ctx: Context) : View(ctx) {
-        var color = 0xFFFF5A3C.toInt()
         var level = 0f
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-
-        private fun a(c: Int, alpha: Float) = (c and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
-
-        override fun onDraw(canvas: Canvas) {
-            if (level <= 0.001f) return
-            val cy = height * KEY_Y
-            // Grows a little as it brightens, so it reads as light spilling out of the button.
-            val r = width * (0.45f + 0.2f * level)
-            paint.shader = RadialGradient(0f, cy, r,
-                intArrayOf(a(color, 0.42f * level), a(color, 0.16f * level), a(color, 0f)),
-                floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-            canvas.drawCircle(0f, cy, r, paint)
-            // A thin bright sliver right at the edge, where the key is.
-            paint.shader = RadialGradient(0f, cy, width * 0.09f,
-                intArrayOf(a(0xFFFFFFFF.toInt(), 0.35f * level), a(color, 0.3f * level), a(color, 0f)),
-                floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
-            canvas.save(); canvas.scale(0.35f, 1f, 0f, cy)
-            canvas.drawCircle(0f, cy, width * 0.09f, paint)
-            canvas.restore()
-        }
+        override fun onDraw(canvas: Canvas) = paint(canvas, width.toFloat(), height.toFloat(), level, Store.current.look)
     }
 }

@@ -356,6 +356,20 @@ enum class HapticStyle(val label: String) {
 @Serializable
 data class Look(
     val accent: Long = 0xFFFF5A3C,
+    /** Plus Key light: on/off, follow the accent color or use [lightColor]. */
+    val lightOn: Boolean = true,
+    val lightAccent: Boolean = true,
+    val lightColor: Long = 0xFFFF5A3C,
+    /** 0..100: how bright the light is at the button. */
+    val lightIntensity: Int = 45,
+    /** 0..100: how quickly it fades going outwards (0 = evenly, 100 = only a glow right at the key). */
+    val lightFade: Int = 65,
+    /** How far it reaches across, % of the screen width. */
+    val lightWidth: Int = 60,
+    /** How far it reaches up and down, % of the screen height. */
+    val lightHeight: Int = 20,
+    /** Where the Plus Key is, % of the way down the screen. The quick menu grows from here too. */
+    val lightPos: Int = 24,
     /** Three soft lights behind the glass (top left, right, bottom left). */
     val glow: List<Long> = listOf(0xFFFF4A2E, 0xFF5B4BFF, 0xFF26C6B0),
     /** How bright the lights are, 0..100. */

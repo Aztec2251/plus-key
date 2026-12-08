@@ -73,7 +73,6 @@ class ChoiceActivity : ComponentActivity() {
     companion object {
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<Int?>>()
         private val ids = AtomicInteger()
-        private const val KEY_Y = com.pluskey.service.KeyGlow.KEY_Y
 
         suspend fun ask(ctx: Context, title: String, options: List<String>, timeoutMs: Long = 60_000): Int? =
             askRich(ctx, title, options.map { Option(it) }, grid = false, timeoutMs = timeoutMs)
@@ -190,9 +189,9 @@ class ChoiceActivity : ComponentActivity() {
                             val vy = popY.value
                             if (fromButton && panelSize.width > 0) {
                                 // Grow out of the Plus Key on the left edge, and shrink back into it.
-                                scaleX = 0.04f + 0.96f * v; scaleY = 0.3f + 0.7f * vy
+                                scaleX = 0.12f + 0.88f * v; scaleY = 0.3f + 0.7f * vy
                                 transformOrigin = TransformOrigin(-panelPos.x / panelSize.width,
-                                    (win.height * KEY_Y - panelPos.y) / panelSize.height)
+                                    (win.height * com.pluskey.service.KeyGlow.keyY(look) - panelPos.y) / panelSize.height)
                             } else {
                                 scaleX = 0.9f + 0.1f * v; scaleY = 0.9f + 0.1f * vy
                             }

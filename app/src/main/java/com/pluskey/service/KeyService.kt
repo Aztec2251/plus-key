@@ -156,6 +156,12 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     private val glow by lazy { KeyGlow(this) }
 
+    /** Lights the edge briefly, as a real press would (Look page "Try it"). */
+    fun previewLight() {
+        plusLight(true)
+        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ plusLight(false) }, 700)
+    }
+
     override fun plusLight(down: Boolean) {
         // Raw key events arrive on a binder thread; windows must be touched on the main one.
         android.os.Handler(android.os.Looper.getMainLooper()).post {

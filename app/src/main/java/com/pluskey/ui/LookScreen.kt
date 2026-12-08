@@ -1,5 +1,8 @@
 package com.pluskey.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -133,6 +136,33 @@ fun LookScreen() {
         }
     }
 
+    IconSection(R.drawable.ic_t_flashlight, "Plus Key light") {
+        SwitchRow("Light up the edge when the Plus Key is pressed", look.lightOn) { v -> saveLook { it.copy(lightOn = v) } }
+        if (look.lightOn) {
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                LightPreview(look)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Color", style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilterChip(look.lightAccent, { saveLook { it.copy(lightAccent = true) } }, { Text("Accent") })
+                        Swatch(look.lightColor, !look.lightAccent, custom = true) {
+                            pick("Light color", look.lightColor) { c -> saveLook { it.copy(lightColor = c, lightAccent = false) } }
+                        }
+                    }
+                    val svc = com.pluskey.service.KeyService.instance
+                    OutlinedButton({ svc?.previewLight() }, enabled = svc != null) { Text("Try it on screen") }
+                }
+            }
+            PercentSlider("Intensity", look.lightIntensity, 0..100, "%") { v -> saveLook { it.copy(lightIntensity = v) } }
+            PercentSlider("Fade (how fast it drops off)", look.lightFade, 0..100, "%") { v -> saveLook { it.copy(lightFade = v) } }
+            PercentSlider("Width (across the screen)", look.lightWidth, 5..150, "%") { v -> saveLook { it.copy(lightWidth = v) } }
+            PercentSlider("Height (up and down)", look.lightHeight, 3..80, "%") { v -> saveLook { it.copy(lightHeight = v) } }
+            PercentSlider("Position (how far down the key is)", look.lightPos, 0..100, "%") { v -> saveLook { it.copy(lightPos = v) } }
+            Text("Position also sets where the quick menu grows out from.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+
     IconSection(R.drawable.ic_more, "Quick menu glass") {
         SwitchRow("Liquid glass (bends what's behind it)", look.liquidMenu) { v -> saveLook { it.copy(liquidMenu = v) } }
         if (look.liquidMenu) {
@@ -208,4 +238,16 @@ private fun ColorDialog(title: String, initial: Long, onDismiss: () -> Unit, onP
         confirmButton = { TextButton({ onPick(color.toArgb().toLong() and 0xFFFFFFFFL) }) { Text("Use") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
     )
+}
+
+/** A little phone showing the light as it will look, updating with the sliders. */
+@Composable
+private fun LightPreview(look: Look) {
+    androidx.compose.foundation.Canvas(
+        Modifier.size(width = 92.dp, height = 196.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp))
+            .background(androidx.compose.ui.graphics.Color(0xFF0B0B10))
+            .border(1.dp, androidx.compose.ui.graphics.Color(0x33FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(18.dp)),
+    ) {
+        drawIntoCanvas { com.pluskey.service.KeyGlow.paint(it.nativeCanvas, size.width, size.height, 1f, look) }
+    }
 }
