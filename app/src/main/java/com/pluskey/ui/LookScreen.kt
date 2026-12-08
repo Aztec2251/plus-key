@@ -277,6 +277,16 @@ private fun LightSettings(saved: Look, pick: (String, Long, (Long) -> Unit) -> U
         onDrag = { v -> drag(look.copy(lightFade = v)) }, onDone = { v -> done(look.copy(lightFade = v)) })
     LiveSlider("Intensity", look.lightIntensity, 0..100, { "$it%" },
         onDrag = { v -> drag(look.copy(lightIntensity = v)) }, onDone = { v -> done(look.copy(lightIntensity = v)) })
+    LiveSlider("Fade in (when pressed)", look.lightInMs / 10, 0..100, { fmtMs(it * 10) },
+        onDrag = { v -> draft = look.copy(lightInMs = v * 10) }, onDone = { v -> done(look.copy(lightInMs = v * 10)) })
+    LiveSlider("Fade out (when let go)", look.lightOutMs / 10, 0..300, { fmtMs(it * 10) },
+        onDrag = { v -> draft = look.copy(lightOutMs = v * 10) }, onDone = { v -> done(look.copy(lightOutMs = v * 10)) })
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf("Snappy" to (60 to 200), "Smooth" to (140 to 420), "Lingering" to (250 to 1200)).forEach { (name, ms) ->
+            FilterChip(look.lightInMs == ms.first && look.lightOutMs == ms.second,
+                { done(look.copy(lightInMs = ms.first, lightOutMs = ms.second)) }, { Text(name) })
+        }
+    }
     Text("Position also sets where the quick menu grows out from. Use − and + for single, tiny steps.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
@@ -302,4 +312,10 @@ private fun LiveSlider(label: String, value: Int, range: IntRange, fmt: (Int) ->
             }) { Text("+", style = MaterialTheme.typography.titleLarge) }
         }
     }
+}
+
+private fun fmtMs(ms: Int) = when {
+    ms == 0 -> "instant"
+    ms < 1000 -> "$ms ms"
+    else -> "%.1f s".format(ms / 1000f)
 }

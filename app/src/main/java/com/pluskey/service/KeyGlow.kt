@@ -124,7 +124,7 @@ half4 main(float2 xy) {
     /** Keeps the light on (Look page "Show on the edge") until called with false. */
     fun hold(on: Boolean) {
         held = on
-        if (on) { val v = view ?: runCatching { add() }.getOrNull() ?: return; v.invalidate(); animateTo(1f, 140) {} }
+        if (on) { val v = view ?: runCatching { add() }.getOrNull() ?: return; v.invalidate(); animateTo(1f, Store.current.look.lightInMs.coerceIn(0, 3000).toLong()) {} }
         else release()
     }
     private var anim: ValueAnimator? = null
@@ -134,12 +134,12 @@ half4 main(float2 xy) {
         if (!Store.current.look.lightOn) return
         val v = view ?: runCatching { add() }.getOrNull() ?: return
         v.invalidate()
-        animateTo(1f, 140) {}
+        animateTo(1f, Store.current.look.lightInMs.coerceIn(0, 3000).toLong()) {}
     }
 
     fun release() {
         if (view == null || held) return
-        animateTo(0f, 420) { remove() }
+        animateTo(0f, Store.current.look.lightOutMs.coerceIn(0, 5000).toLong()) { remove() }
     }
 
     private fun animateTo(target: Float, ms: Long, done: () -> Unit) {

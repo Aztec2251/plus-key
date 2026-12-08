@@ -371,6 +371,9 @@ data class Look(
     /** Where the middle of the Plus Key is, in tenths of a % of the way down the screen (240 = 24%).
      *  The quick menu grows from here too. */
     val lightPosK: Int = 240,
+    /** How long the light takes to come on when pressed, and to disappear when let go, in ms. */
+    val lightInMs: Int = 140,
+    val lightOutMs: Int = 420,
     /** Three soft lights behind the glass (top left, right, bottom left). */
     val glow: List<Long> = listOf(0xFFFF4A2E, 0xFF5B4BFF, 0xFF26C6B0),
     /** How bright the lights are, 0..100. */
