@@ -493,6 +493,9 @@ data class RefreshConfig(
     val apps: Map<String, Int> = emptyMap(),
     val others: Int = 0,
     val systemOn: Boolean = false,
-    val systemRate: Int = 60,
+    val systemRate: Int = 165,
+    /** Gaming mode's rate. */
     val high: Int = 165,
+    /** Rate held while locked, 0 = off. */
+    val lockRate: Int = 0,
 )

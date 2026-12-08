@@ -50,7 +50,7 @@ fun GamingCard() {
         Text("Turning it off puts everything back. There's also a Gaming mode toggle (and tile) in Toggles → Add.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SwitchRow("Do Not Disturb", g.dnd) { v -> save { it.copy(dnd = v) } }
-        SwitchRow("Screen's highest refresh rate", g.maxRefresh) { v -> save { it.copy(maxRefresh = v) } }
+        SwitchRow("165 Hz in every app", g.maxRefresh) { v -> save { it.copy(maxRefresh = v) } }
         SwitchRow("Clear background apps when it turns on", g.clearBackground) { v -> save { it.copy(clearBackground = v) } }
         Text("Plus Key single press while gaming", style = MaterialTheme.typography.labelLarge)
         ActionChooser(g.plusAction, Modifier.fillMaxWidth()) { a -> save { it.copy(plusAction = a) } }

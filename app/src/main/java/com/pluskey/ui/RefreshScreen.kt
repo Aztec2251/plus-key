@@ -1,8 +1,9 @@
 package com.pluskey.ui
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -11,25 +12,29 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -45,80 +50,105 @@ private fun saveRefresh(f: (RefreshConfig) -> RefreshConfig) {
     RefreshRate.reset()
 }
 
-/** More → Refresh rate: 60 Hz or the high rate per app, with bulk selection, plus system UI. */
+private fun hz(v: Int, zero: String) = if (v == 0) zero else "$v Hz"
+
+/** One row of rate chips. [zero]: label for "no rate of our own", or null to leave that choice out. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RateChips(value: Int, zero: String?, onPick: (Int) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (zero != null) FilterChip(value == 0, { onPick(0) }, { Text(zero) })
+        RefreshRate.RATES.forEach { v -> FilterChip(value == v, { onPick(v) }, { Text("$v") }) }
+    }
+}
+
+@Composable
+private fun Hint(text: String) = Text(text, style = MaterialTheme.typography.bodySmall,
+    color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+/** More → Refresh rate: a rate per app through OnePlus's display service, plus home screen / shade and lock screen. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun RefreshScreen() {
     val ctx = LocalContext.current
     val cfg by Store.config.collectAsState()
     val r = cfg.refresh
+    val route by RefreshRate.route.collectAsState()
     val apps by AppOps.apps.collectAsState()
-    LaunchedEffect(Unit) { AppOps.load(ctx) }
-    val hi = "${r.high} Hz"
-    fun rateName(v: Int) = when (v) { 60 -> "60 Hz"; 0 -> "Leave"; else -> hi }
+    var standard by remember { mutableStateOf(RefreshRate.phoneStandard(ctx)) }
+    LaunchedEffect(Unit) { AppOps.load(ctx); RefreshRate.probe() }
 
     IconSection(R.drawable.ic_t_monitor, "Refresh rate per app") {
-        SwitchRow("Switch refresh rate by app", r.enabled) { v -> saveRefresh { it.copy(enabled = v) } }
-        Text("Uses button access to see which app is open and OnePlus's own refresh setting (through Shizuku) to change it.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text("Every other app", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(0 to "Leave as is", 60 to "60 Hz", r.high to hi).forEach { (v, l) ->
-                FilterChip(r.others == v, { saveRefresh { it.copy(others = v) } }, { Text(l) })
-            }
+        SwitchRow("Turn on", r.enabled) { v -> saveRefresh { it.copy(enabled = v) } }
+        Hint("Uses OnePlus's own display service, the same one games use to ask for their rate. It switches the " +
+            "moment you open an app and goes up to 165 Hz.")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val ok = route == RefreshRate.Route.DIRECT || route == RefreshRate.Route.SHIZUKU
+            Box(Modifier.size(8.dp).background(
+                when { ok -> Color(0xFF4CAF50); route == RefreshRate.Route.NONE -> Color(0xFFE53935); else -> Color(0xFFFFB300) },
+                CircleShape))
+            Spacer(Modifier.width(8.dp))
+            Text(route.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            TextButton({ RefreshRate.probe() }) { Text("Check") }
         }
-        Text("High rate", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(120, 144, 165).forEach { hz ->
-                FilterChip(r.high == hz, {
-                    saveRefresh { c -> c.copy(high = hz, others = if (c.others == c.high) hz else c.others,
-                        systemRate = if (c.systemRate == c.high) hz else c.systemRate,
-                        apps = c.apps.mapValues { (_, v) -> if (v == c.high) hz else v }) }
-                }, { Text("$hz Hz") })
-            }
+        if (!standard) Column(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                .padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("Set the phone to Standard", style = MaterialTheme.typography.titleSmall)
+            Hint("On High, the phone holds the home screen and notification shade at 120 Hz. On Standard they follow " +
+                "the rates below instead. (The phone says Standard means 60 Hz; the rates here still win.)")
+            FilledTonalButton({ RefreshRate.setPhoneStandard(true) { if (it) standard = true } }) { Text("Switch to Standard") }
+        } else Row(verticalAlignment = Alignment.CenterVertically) {
+            Hint("Phone's own setting: Standard")
+            Spacer(Modifier.weight(1f))
+            TextButton({ RefreshRate.setPhoneStandard(false) { if (it) standard = false } }) { Text("Back to High") }
         }
     }
 
-    IconSection(R.drawable.ic_t_home, "System UI & home screen") {
-        SwitchRow("Own rate for the notification shade, lock screen and home screen", r.systemOn) { v ->
-            saveRefresh { it.copy(systemOn = v) }
-        }
-        if (r.systemOn) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(60 to "60 Hz", r.high to hi).forEach { (v, l) ->
-                FilterChip(r.systemRate == v, { saveRefresh { it.copy(systemRate = v) } }, { Text(l) })
-            }
-        }
+    IconSection(R.drawable.ic_t_speed, "Rates (Hz)") {
+        Text("Apps you haven't set", style = MaterialTheme.typography.labelLarge)
+        RateChips(r.others, "Phone decides") { v -> saveRefresh { it.copy(others = v) } }
+        Spacer(Modifier.size(4.dp))
+        SwitchRow("Own rate for the home screen and notification shade", r.systemOn) { v -> saveRefresh { it.copy(systemOn = v) } }
+        if (r.systemOn) RateChips(r.systemRate, null) { v -> saveRefresh { it.copy(systemRate = v) } }
+        Spacer(Modifier.size(4.dp))
+        Text("Lock screen", style = MaterialTheme.typography.labelLarge)
+        RateChips(r.lockRate, "Phone decides") { v -> saveRefresh { it.copy(lockRate = v) } }
+        if (standard && r.lockRate == 0) Hint("On Standard the lock screen drops to 60 Hz unless you pick a rate here.")
     }
 
     val all = apps
     if (all == null) { LinearProgressIndicator(Modifier.fillMaxWidth()); return }
     var query by rememberSaveable { mutableStateOf("") }
     var system by rememberSaveable { mutableStateOf(false) }
-    val selected = remember { mutableStateMapOf<String, Boolean>() }
-    val list = all.filter { (system || !it.system) && (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true)) }
-    val selCount = list.count { selected[it.pkg] == true }
+    var onlySet by rememberSaveable { mutableStateOf(false) }
+    val list = all.filter {
+        (system || !it.system || it.pkg in r.apps) && (!onlySet || it.pkg in r.apps) &&
+            (query.isBlank() || it.label.contains(query, true) || it.pkg.contains(query, true))
+    }
 
     IconSection(R.drawable.ic_t_phone, "Apps") {
-        Text("Check apps, then set them. \"All but checked\" flips your selection so you can pick the few to leave out.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(false, { list.forEach { selected[it.pkg] = true } }, { Text("Select all") })
-            FilterChip(false, { list.forEach { selected[it.pkg] = selected[it.pkg] != true } }, { Text("All but checked") })
-            FilterChip(false, { selected.clear() }, { Text("Clear") })
-        }
-        Text("$selCount checked", style = MaterialTheme.typography.labelLarge)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            fun apply(v: Int?) {
-                val pk = list.filter { selected[it.pkg] == true }.map { it.pkg }
-                saveRefresh { c -> c.copy(apps = if (v == null) c.apps - pk.toSet() else c.apps + pk.associateWith { v }) }
-                selected.clear()
-            }
-            Button({ apply(60) }, Modifier.weight(1f), enabled = selCount > 0) { Text("60 Hz") }
-            Button({ apply(r.high) }, Modifier.weight(1f), enabled = selCount > 0) { Text(hi) }
-            OutlinedButton({ apply(null) }, Modifier.weight(1f), enabled = selCount > 0) { Text("Default") }
-        }
+        Hint("Tap the rate next to an app to change it. To set nearly everything, use \"Set all shown\", then change the few you want different.")
         OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search apps") })
-        SwitchRow("Show system apps", system) { system = it }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.Center) {
+            FilterChip(onlySet, { onlySet = !onlySet }, { Text("Changed (${r.apps.size})") })
+            FilterChip(system, { system = !system }, { Text("System apps") })
+            Box {
+                var open by remember { mutableStateOf(false) }
+                FilterChip(false, { open = true }, { Text("Set all shown ▾") })
+                DropdownMenu(open, { open = false }) {
+                    (listOf(0) + RefreshRate.RATES).forEach { v ->
+                        DropdownMenuItem({ Text(hz(v, "Default (clear)")) }, {
+                            open = false
+                            val pk = list.map { it.pkg }.toSet()
+                            saveRefresh { c -> c.copy(apps = if (v == 0) c.apps - pk else c.apps + pk.associateWith { v }) }
+                        })
+                    }
+                }
+            }
+        }
+        if (list.isEmpty()) Hint("No apps match.")
         list.forEach { a ->
             val rate = r.apps[a.pkg]
             // Icons load off the main thread so the long list scrolls smoothly.
@@ -127,20 +157,25 @@ fun RefreshScreen() {
                     runCatching { ctx.packageManager.getApplicationIcon(a.pkg).toBitmap(72, 72).asImageBitmap() }.getOrNull()
                 }
             }
-            Row(Modifier.fillMaxWidth().clickable { selected[a.pkg] = selected[a.pkg] != true }.padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(selected[a.pkg] == true, { selected[a.pkg] = it })
+            Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 val ic = icon
-                if (ic != null) Image(ic, null, Modifier.size(28.dp)) else Spacer(Modifier.size(28.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(a.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                if (ic != null) Image(ic, null, Modifier.size(30.dp)) else Spacer(Modifier.size(30.dp))
+                Spacer(Modifier.width(12.dp))
+                Text(a.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, modifier = Modifier.weight(1f))
+                Box {
+                    var open by remember { mutableStateOf(false) }
+                    val label = rate?.let { "$it Hz" } ?: "Default"
+                    if (rate != null) FilledTonalButton({ open = true }) { Text(label) }
+                    else OutlinedButton({ open = true }) { Text(label) }
+                    DropdownMenu(open, { open = false }) {
+                        (listOf(0) + RefreshRate.RATES).forEach { v ->
+                            DropdownMenuItem({ Text(hz(v, "Default (${hz(r.others, "phone decides")})")) }, {
+                                open = false
+                                saveRefresh { c -> c.copy(apps = if (v == 0) c.apps - a.pkg else c.apps + (a.pkg to v)) }
+                            })
+                        }
+                    }
                 }
-                // Tap to cycle this one app: default → 60 → high → default.
-                FilterChip(rate != null, {
-                    val next = when (rate) { null -> 60; 60 -> r.high; else -> null }
-                    saveRefresh { c -> c.copy(apps = if (next == null) c.apps - a.pkg else c.apps + (a.pkg to next)) }
-                }, { Text(rate?.let { rateName(it) } ?: "Default") })
             }
         }
     }

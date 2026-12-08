@@ -74,7 +74,6 @@ object GamingMode {
             add("[ -f $SAVE ] || echo \"\$(settings get global zen_mode) \$(settings get system peak_refresh_rate) " +
                 "\$(settings get system min_refresh_rate) \$(settings get secure oplus_customize_screen_refresh_rate)\" > $SAVE")
             if (g.dnd) add("cmd notification set_dnd priority")
-            if (g.maxRefresh) add(RefreshRate.command(Store.current.refresh.high))
             if (g.clearBackground) add("am kill-all")
         }.joinToString("\n") else
             "if [ -f $SAVE ]; then read z p m o < $SAVE; " +

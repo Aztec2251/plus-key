@@ -143,7 +143,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     /** Per-app refresh rate: the notification shade / lock screen and home screens count as system UI. */
     private fun refreshForTop() {
-        if (!Store.current.refresh.enabled) return
+        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on) return
         val screenH = resources.displayMetrics.heightPixels
         val shade = runCatching {
             windows.any { w ->
