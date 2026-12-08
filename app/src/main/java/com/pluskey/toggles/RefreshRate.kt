@@ -124,7 +124,7 @@ object RefreshRate {
 
     /* ---------- choosing the rate ---------- */
 
-    /** The rate the app in front should get, in Hz. 0 = leave it to the phone. */
+    /** The rate [pkg] should get, in Hz. 0 = leave it to the phone. [system]: home screen or system UI. */
     fun target(pkg: String, system: Boolean): Int {
         if (GamingMode.on && Store.current.gaming.maxRefresh) return Store.current.refresh.high
         val r = Store.current.refresh
@@ -135,31 +135,70 @@ object RefreshRate {
         }
     }
 
-    /** The window in front changed. [system]: notification shade, lock screen or home screen. */
-    fun onWindow(pkg: String, system: Boolean) {
+    private var cur: Pair<String, Boolean>? = null
+    private var shadeOpen = false
+    private var launchers = emptySet<String>()
+
+    /**
+     * The window in front changed. [system]: home screen. [shade]: the notification shade or quick
+     * settings is pulled down over [pkg].
+     */
+    fun onWindow(pkg: String, system: Boolean, shade: Boolean = false) {
         cur = pkg to system
-        val want = target(pkg, system)
+        val r = Store.current.refresh
+        val shadeRate = shade && r.enabled && r.systemOn
+        // The app's own windows stay on screen under the shade and its rate wins there, so while the shade
+        // is down the app is voted at the shade's rate too, and put back when it goes up.
+        val want = if (shadeRate) r.systemRate else target(pkg, system)
+        if (shade != shadeOpen) { shadeOpen = shade; syncHold() }
+        vote(pkg, want)
+        if (shadeRate) vote(SYSTEMUI, r.systemRate)
+    }
+
+    private fun vote(pkg: String, want: Int, force: Boolean = false) {
         // A package with no rate of its own still needs a withdrawal if we voted for it earlier.
         if (want == 0 && pkg !in voted) return
         val now = SystemClock.uptimeMillis()
         // The same vote again within a few seconds changes nothing; later ones refresh it in case a game overrode it.
-        if (pkg == lastPkg && want == lastRate && now - lastAt < 4000) return
+        if (!force && pkg == lastPkg && want == lastRate && now - lastAt < 4000) return
         lastPkg = pkg; lastRate = want; lastAt = now
+        worker.execute { if (send(pkg, rateId(want))) { if (want == 0) voted -= pkg else voted += pkg } }
+    }
+
+    /**
+     * Votes every app ahead of time. The phone keeps each app's rate and applies it as the app's window
+     * appears, so by the time PlusKey hears about the switch the screen is usually already at the right
+     * rate. The app in front is voted last, because the panel follows the newest vote.
+     */
+    private fun armAll() {
+        val c = app ?: return
         worker.execute {
-            if (send(pkg, rateId(want))) { if (want == 0) voted -= pkg else voted += pkg }
+            val pm = c.packageManager
+            launchers = runCatching {
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+                    .map { it.activityInfo.packageName }.toSet()
+            }.getOrDefault(emptySet())
+            val pkgs = runCatching {
+                pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                    .map { it.activityInfo.packageName }.toSet()
+            }.getOrDefault(emptySet()) + Store.current.refresh.apps.keys + launchers + voted
+            for (p in pkgs) {
+                if (p == c.packageName) continue
+                val want = target(p, p in launchers)
+                if (want == 0 && p !in voted) continue
+                if (!send(p, rateId(want))) { if (route.value == Route.NONE) return@execute else continue }
+                if (want == 0) voted -= p else voted += p
+            }
+            cur?.let { (p, sys) -> send(p, rateId(if (shadeOpen) Store.current.refresh.systemRate else target(p, sys))) }
         }
     }
 
-    /** Settings changed: the next window gets a fresh vote. Turning the feature off withdraws every vote. */
+    /** Settings changed: re-vote everything. Turning the feature off withdraws every vote. */
     fun reset() {
         lastPkg = null; lastRate = -1
-        val r = Store.current.refresh
-        val drop = voted.filter { r.enabled.not() || (it !in r.apps && r.others == 0 && it != SYSTEMUI) }
-        if (drop.isNotEmpty()) worker.execute { drop.forEach { if (send(it, 0)) voted -= it } }
-        syncLock()
-        cur?.let { onWindow(it.first, it.second) }
+        syncHold()
+        armAll()
     }
-    private var cur: Pair<String, Boolean>? = null
 
     /** Checks the connection, for the settings page. */
     fun probe() = worker.execute {
@@ -167,10 +206,9 @@ object RefreshRate {
         send("com.pluskey.probe", 0)
     }
 
-    /* ---------- lock screen ---------- */
+    /* ---------- lock screen and shade ---------- */
 
-    private val lockToken: IBinder = Binder()
-    private var lockHeld = false
+    private val holdToken: IBinder = Binder()
     private var locked = false
     private var app: Context? = null
 
@@ -181,7 +219,7 @@ object RefreshRate {
                 Intent.ACTION_SCREEN_OFF -> true
                 else -> (c.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager).isKeyguardLocked
             }
-            syncLock()
+            syncHold()
         }
     }
 
@@ -190,27 +228,35 @@ object RefreshRate {
         ctx.applicationContext.registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         })
+        // Votes are forgotten at reboot, so arm everything when PlusKey starts.
+        armAll()
     }
 
     /**
-     * Holds a display-wide vote while the phone is locked (and while the screen turns off), so the lock screen
-     * isn't stuck at 60 Hz when the phone's own setting is Standard. The vote is tied to this app's process:
-     * if PlusKey is killed the phone drops it by itself.
+     * A display-wide vote, held while the phone is locked (so the lock screen isn't stuck at 60 Hz on Standard)
+     * and while the shade is down. It's tied to this app's process: if PlusKey is killed the phone drops it.
      */
-    private fun syncLock() {
+    private fun syncHold() {
         val r = Store.current.refresh
-        val want = r.enabled && r.lockRate > 0 && locked
-        if (want == lockHeld && !(want && r.lockRate != heldRate)) return
-        val rate = r.lockRate
+        val want = when {
+            !r.enabled -> 0
+            locked && r.lockRate > 0 -> r.lockRate
+            shadeOpen && r.systemOn && !locked -> r.systemRate
+            else -> 0
+        }
+        if (want == heldRate) return
+        val had = heldRate
+        heldRate = want
         worker.execute {
             resolveCodes()
             val b = binderFor(route.value) ?: directBinder() ?: shizukuBinder() ?: return@execute
-            val ok = if (want) call(b, holdCode) { it.writeInt(1); it.writeInt(rateId(rate)); it.writeStrongBinder(lockToken) }
-            else call(b, holdCode) { it.writeInt(0); it.writeInt(0); it.writeStrongBinder(lockToken) }
-            if (ok != null) { lockHeld = want; heldRate = rate }
+            // Swapping one held rate for another: drop the old one first.
+            if (had > 0 && want > 0) call(b, holdCode) { it.writeInt(0); it.writeInt(0); it.writeStrongBinder(holdToken) }
+            if (want > 0) call(b, holdCode) { it.writeInt(1); it.writeInt(rateId(want)); it.writeStrongBinder(holdToken) }
+            else call(b, holdCode) { it.writeInt(0); it.writeInt(0); it.writeStrongBinder(holdToken) }
         }
     }
-    private var heldRate = 0
+    @Volatile private var heldRate = 0
 
     /* ---------- the phone's own setting ---------- */
 

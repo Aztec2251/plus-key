@@ -119,15 +119,18 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                event.packageName?.toString()?.let(::setForeground)
+                val pkg = event.packageName?.toString()
+                pkg?.let(::setForeground)
+                // Fast path for the refresh rate: vote for the new app straight away, before the full check.
+                if (pkg != null && pkg == foreground && !shadeDown) rateFor(pkg, false)
                 windowCheck.removeCallbacks(checkTopWindow)
-                windowCheck.postDelayed(checkTopWindow, 150)
+                windowCheck.postDelayed(checkTopWindow, if (pkg == com.pluskey.toggles.RefreshRate.SYSTEMUI) 0 else 60)
             }
             // An app can close without the screen behind it announcing itself (e.g. after a
             // force stop), so re-check which app window is actually on top, once things settle.
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
                 windowCheck.removeCallbacks(checkTopWindow)
-                windowCheck.postDelayed(checkTopWindow, 150)
+                windowCheck.postDelayed(checkTopWindow, 40)
             }
         }
     }
@@ -145,17 +148,27 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     private fun refreshForTop() {
         if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on) return
         val screenH = resources.displayMetrics.heightPixels
-        val shade = runCatching {
+        val keyguard = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
+        // The shade and quick settings are one tall system window from System UI. Its title is checked first
+        // because reading the window's contents is much slower.
+        shadeDown = !keyguard && runCatching {
             windows.any { w ->
                 w.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_SYSTEM && run {
                     val r = android.graphics.Rect(); w.getBoundsInScreen(r)
-                    r.height() > screenH / 2 && w.root?.packageName == com.pluskey.toggles.RefreshRate.SYSTEMUI
+                    val t = w.title?.toString().orEmpty()
+                    r.height() > screenH / 2 && (t.contains("notification", true) || t.contains("quick", true) ||
+                        t.contains("shade", true) || w.root?.packageName == com.pluskey.toggles.RefreshRate.SYSTEMUI)
                 }
             }
         }.getOrDefault(false)
         val fg = foreground ?: return
-        if (shade) com.pluskey.toggles.RefreshRate.onWindow(com.pluskey.toggles.RefreshRate.SYSTEMUI, true)
-        else com.pluskey.toggles.RefreshRate.onWindow(fg, fg in launcherPkgs)
+        rateFor(fg, shadeDown)
+    }
+    private var shadeDown = false
+
+    private fun rateFor(pkg: String, shade: Boolean) {
+        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on) return
+        com.pluskey.toggles.RefreshRate.onWindow(pkg, pkg in launcherPkgs, shade)
     }
 
     private fun setForeground(pkg: String) {

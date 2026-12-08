@@ -15,8 +15,8 @@ android {
         applicationId = "com.pluskey"
         minSdk = 31
         targetSdk = 36
-        versionCode = 52
-        versionName = "2.44"
+        versionCode = 53
+        versionName = "2.45"
     }
 
     buildFeatures {
