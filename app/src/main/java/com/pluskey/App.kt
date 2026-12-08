@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 class App : Application() {
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         Store.init(this)
         KeyHub.init(this)
         ShizukuBridge.init(this)

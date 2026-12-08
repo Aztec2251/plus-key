@@ -176,6 +176,7 @@ private fun Screen(tick: Int) {
                 }
                 Page.BACKUP -> BackupCard()
                 Page.TOOLS -> {
+                    CrashCard()
                     ButtonTesterCard()
                     ScreenCaptureCard()
                 }
@@ -291,6 +292,22 @@ private fun Section(title: String, content: @Composable () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             content()
+        }
+    }
+}
+
+/** Shown only after a crash: the details, ready to copy and send. */
+@Composable
+private fun CrashCard() {
+    val ctx = LocalContext.current
+    var text by remember { mutableStateOf(com.pluskey.CrashLog.read(ctx)) }
+    val t = text ?: return
+    Section("Last crash") {
+        Text(t.lines().take(12).joinToString("\n"), style = MaterialTheme.typography.bodySmall.copy(
+            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button({ copyText(ctx, t, "Crash details copied") }, Modifier.weight(1f)) { Text("Copy details") }
+            OutlinedButton({ com.pluskey.CrashLog.clear(ctx); text = null }, Modifier.weight(1f)) { Text("Clear") }
         }
     }
 }

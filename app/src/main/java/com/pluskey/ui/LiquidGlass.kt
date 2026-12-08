@@ -21,8 +21,9 @@ object LiquidGlass {
     @Volatile var soft: Bitmap? = null
 
     fun set(screen: Bitmap?, frost: Int) {
+        if (screen == null || !works) { clear(); return }
         full = screen
-        soft = screen?.let {
+        soft = screen.let {
             runCatching {
                 val sw = if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it
                 // Shrinking then letting the GPU stretch it back is a cheap, smooth blur.
@@ -34,6 +35,11 @@ object LiquidGlass {
 
     fun clear() { full = null; soft = null }
 
+    /** False if this phone's GPU can't build the effect: the menu then uses plain glass. */
+    val works: Boolean by lazy {
+        Build.VERSION.SDK_INT >= 33 && runCatching { RuntimeShader(SRC) }.isSuccess
+    }
+
     const val SRC = """
 uniform shader img;
 uniform float2 size;
@@ -41,7 +47,7 @@ uniform float2 origin;
 uniform float2 imgScale;
 uniform float radius;
 uniform float bevel;
-uniform float refract;
+uniform float refr;
 uniform float tint;
 
 float sdf(float2 p) {
@@ -60,7 +66,7 @@ half4 main(float2 p) {
     float depth = clamp(-d / bevel, 0.0, 1.0);          // 0 at the edge, 1 past the bevel
     float k = 1.0 - depth;
     float curve = 1.0 - sqrt(max(1.0 - k * k, 0.0));    // round glass edge profile
-    float2 wp = origin + p - n * curve * refract;       // look inward: the edge magnifies
+    float2 wp = origin + p - n * curve * refr;       // look inward: the edge magnifies
     float ca = curve * 3.0;                             // a little color split at the rim
     half3 c = half3(at(wp + n * ca).r, at(wp).g, at(wp - n * ca).b);
     c = mix(c, half3(1.0), 0.05 + 0.10 * curve);        // milky toward the rim
@@ -91,7 +97,7 @@ fun Modifier.liquidGlass(
     shader.setFloatUniform("imgScale", soft.width / windowWidth, soft.height / windowHeight)
     shader.setFloatUniform("radius", radiusPx.coerceAtMost(minOf(size.width, size.height) / 2f))
     shader.setFloatUniform("bevel", bevelPx)
-    shader.setFloatUniform("refract", refractPx)
+    shader.setFloatUniform("refr", refractPx)
     shader.setFloatUniform("tint", tint)
     val brush = ShaderBrush(shader)
     onDrawBehind { drawRect(brush) }

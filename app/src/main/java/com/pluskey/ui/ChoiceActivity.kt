@@ -129,7 +129,7 @@ class ChoiceActivity : ComponentActivity() {
         val look = LocalLook.current
         val full = LiquidGlass.full
         val soft = LiquidGlass.soft
-        val liquid = full != null && soft != null && android.os.Build.VERSION.SDK_INT >= 33
+        val liquid = full != null && soft != null && LiquidGlass.works
         var win by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
         var panelPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
         val density = androidx.compose.ui.platform.LocalDensity.current

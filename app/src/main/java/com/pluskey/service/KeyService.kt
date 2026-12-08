@@ -258,7 +258,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
                     val (label, sub) = com.pluskey.ui.quickLabel(this@KeyService, a)
                     com.pluskey.ui.ChoiceActivity.Option(label, sub, com.pluskey.ui.actionIcon(a))
                 }
-                if (cfg.look.liquidMenu) com.pluskey.ui.LiquidGlass.set(screenshot(), cfg.look.menuFrost)
+                if (cfg.look.liquidMenu) runCatching { com.pluskey.ui.LiquidGlass.set(screenshot(), cfg.look.menuFrost) }
+                    .onFailure { com.pluskey.ui.LiquidGlass.clear() }
                 val pick = com.pluskey.ui.ChoiceActivity.askRich(this@KeyService, "Quick menu", opts, cfg.quickMenuGrid) ?: return@launch
                 kotlinx.coroutines.delay(150) // let the menu close first (gestures, back…)
                 run(items[pick])
