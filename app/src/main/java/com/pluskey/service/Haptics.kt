@@ -44,9 +44,14 @@ object Haptics {
         val times = parsePattern(v.pattern)
         if (times == null) { play(ctx, v.style, v.strength); return }
         val vib = vibrator(ctx)
-        val amp = (v.strength.coerceIn(1, 100) * 255 / 100).coerceIn(1, 255)
+        // Each buzz can carry its own strength ("60@40"); the overall strength scales them all.
+        val each = patternStrengths(v.pattern)
         val timings = longArrayOf(0) + times
-        val amps = IntArray(timings.size) { i -> if (i % 2 == 1) (if (vib.hasAmplitudeControl()) amp else 255) else 0 }
+        val amps = IntArray(timings.size) { i ->
+            if (i % 2 == 0) 0
+            else if (!vib.hasAmplitudeControl()) 255
+            else ((each.getOrNull(i - 1) ?: 100) * v.strength.coerceIn(1, 100) * 255 / 10000).coerceIn(1, 255)
+        }
         runCatching { vib.vibrate(VibrationEffect.createWaveform(timings, amps, -1)) }
     }
 
@@ -54,9 +59,13 @@ object Haptics {
     fun parsePattern(s: String): LongArray? {
         val parts = s.split(Regex("[,\\s]+")).filter { it.isNotBlank() }
         if (parts.isEmpty()) return null
-        val n = parts.map { it.toLongOrNull()?.coerceIn(1, 3000) ?: return null }
+        val n = parts.map { it.substringBefore('@').toLongOrNull()?.coerceIn(1, 3000) ?: return null }
         return n.take(40).toLongArray()
     }
+
+    /** Per-entry strength in % ("60@40" -> 40); entries without one are 100. */
+    fun patternStrengths(s: String): List<Int> = s.split(Regex("[,\\s]+")).filter { it.isNotBlank() }.take(40)
+        .map { t -> t.substringAfter('@', "").toIntOrNull()?.coerceIn(1, 100) ?: 100 }
 
     private fun effect(ctx: Context, style: HapticStyle, scale: Float, lengthMs: Int): VibrationEffect {
         val v = vibrator(ctx)

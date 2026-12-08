@@ -270,6 +270,12 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             ActionType.LOCK -> performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
             ActionType.SHELL -> if (a.text.isNotBlank()) ShizukuBridge.execAsync(a.text)
             ActionType.RUN_FLOW -> com.pluskey.flow.FlowEngine.startById(a.pkg, manual = false)
+            ActionType.SCRIPT -> cfg.scripts.firstOrNull { it.id == a.pkg }?.let { s ->
+                scope.launch {
+                    val r = Toggles.exec(s.cmd)
+                    if (!r.ok) android.widget.Toast.makeText(this@KeyService, "${s.name}: ${r.output.take(120)}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
             ActionType.QUICK_MENU -> scope.launch {
                 val fg = foreground
                 val appList = if (cfg.quickMenuPerApp && fg != null) cfg.appQuickMenus[fg]?.takeIf { it.isNotEmpty() } else null

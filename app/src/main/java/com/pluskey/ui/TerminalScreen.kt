@@ -1,5 +1,6 @@
 package com.pluskey.ui
 
+import androidx.compose.runtime.remember
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -81,12 +82,16 @@ fun TerminalScreen() {
     val busy = entries.any { it.running }
     val ready = shizuku == ShizukuState.READY
 
+    var logcat by rememberSaveable { mutableStateOf(false) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(8.dp).background(if (ready) Color(0xFF4CD07D) else Color(0xFFFFB020), CircleShape))
         Spacer(Modifier.width(8.dp))
         Text(if (ready) "Shell: connected (runs as ADB shell)" else "Shell: Shizuku not connected",
-            style = MaterialTheme.typography.bodyMedium)
+            style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        // Small switch between the shell and the live log, so the log stays out of the way.
+        TextButton({ logcat = !logcat }) { Text(if (logcat) "Shell" else "Logcat", style = MaterialTheme.typography.labelLarge) }
     }
+    if (logcat) { LogcatView(mono.copy(fontSize = 11.sp, lineHeight = 14.sp)); return }
 
     OutlinedTextField(
         cmd, { cmd = it }, Modifier.fillMaxWidth(),
@@ -127,7 +132,9 @@ fun TerminalScreen() {
 
     // One drawer open at a time: recent, favorites, handy commands, options.
     var drawer by rememberSaveable { mutableStateOf(-1) }
-    val drawers = listOf("Recent", "Favorites", "Handy", "Options")
+    val drawers = listOf("Recent", "Saved", "Scripts", "Handy", "More")
+    val scripts = com.pluskey.model.Store.config.collectAsState().value.scripts
+    var naming by remember { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         drawers.forEachIndexed { i, l ->
             FilterChip(drawer == i, { drawer = if (drawer == i) -1 else i },
@@ -163,10 +170,22 @@ fun TerminalScreen() {
             IconButton({ Terminal.toggleFavorite(c) }) { Icon(painterResource(R.drawable.ic_t_star), "Remove", Modifier.size(18.dp),
                 tint = MaterialTheme.colorScheme.primary) }
         }
-        2 -> CommandList(Terminal.library, "") { c ->
+        2 -> {
+            CommandList(scripts.map { it.name to it.cmd }, "Save a command as a script to run it with one tap. Scripts can also go on a " +
+                "button or in the quick menu (Run a saved script).") { c ->
+                IconButton({ cmd = c; Terminal.run(c) }, enabled = !busy) { Icon(painterResource(R.drawable.ic_play), "Run", Modifier.size(20.dp)) }
+                IconButton({ com.pluskey.model.Store.update { s -> s.copy(scripts = s.scripts.filterNot { it.cmd == c }) } }) {
+                    Icon(painterResource(R.drawable.ic_close), "Delete", Modifier.size(18.dp))
+                }
+            }
+            OutlinedButton({ naming = true }, Modifier.fillMaxWidth(), enabled = cmd.isNotBlank()) {
+                Text(if (cmd.isBlank()) "Type a command above to save it" else "Save this command as a script")
+            }
+        }
+        3 -> CommandList(Terminal.library, "") { c ->
             IconButton({ cmd = c; Terminal.run(c) }, enabled = !busy) { Icon(painterResource(R.drawable.ic_play), "Run", Modifier.size(20.dp)) }
         }
-        3 -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        4 -> Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Text size $font", Modifier.weight(1f))
@@ -180,6 +199,23 @@ fun TerminalScreen() {
                 }
             }
         }
+    }
+
+    if (naming) {
+        var name by remember { mutableStateOf(cmd.trim().lineSequence().first().take(30)) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { naming = false },
+            title = { Text("Save as script") },
+            text = { OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") }) },
+            confirmButton = {
+                TextButton({
+                    val c = cmd
+                    com.pluskey.model.Store.update { s -> s.copy(scripts = s.scripts + com.pluskey.model.Script(name = name.ifBlank { "Script" }, cmd = c)) }
+                    naming = false
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton({ naming = false }) { Text("Cancel") } },
+        )
     }
 
     if (entries.isNotEmpty()) {

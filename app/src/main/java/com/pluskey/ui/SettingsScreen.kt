@@ -132,6 +132,7 @@ fun BackupCard() {
             OutlinedButton({ import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, Modifier.weight(1f)) { Text("Restore") }
         }
         status?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+        AutoBackupSection { status = it }
     }
 
     pendingImport?.let { text ->
@@ -300,6 +301,71 @@ fun IdleSaverCard() {
         }
         Text("Turns battery saver on the moment the screen goes off and off again when it comes on. " +
             "If you turned battery saver on yourself, it stays on. Needs Shizuku. Also available as a toggle preset for Quick Settings.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun AutoBackupSection(onStatus: (String) -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cfg by Store.config.collectAsState()
+    val pickFolder = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            ctx.contentResolver.takePersistableUriPermission(uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        Store.update { it.copy(backupFolder = uri.toString(), autoBackup = true) }
+        onStatus(com.pluskey.toggles.AutoBackup.runNow(ctx)?.let { "Couldn't back up: $it" } ?: "First automatic backup saved")
+    }
+    SwitchRow("Back up automatically", cfg.autoBackup) { v ->
+        if (v && cfg.backupFolder.isEmpty()) pickFolder.launch(null) else Store.update { it.copy(autoBackup = v) }
+    }
+    if (cfg.autoBackup) {
+        val folder = remember(cfg.backupFolder) {
+            android.net.Uri.decode(cfg.backupFolder).substringAfterLast(':').ifEmpty { "Chosen folder" }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(1 to "Daily", 7 to "Weekly").forEach { (d, l) ->
+                androidx.compose.material3.FilterChip(cfg.backupEveryDays == d, { Store.update { it.copy(backupEveryDays = d) } }, { Text(l) })
+            }
+            listOf(3, 7, 14).forEach { k ->
+                androidx.compose.material3.FilterChip(cfg.backupKeep == k, { Store.update { it.copy(backupKeep = k) } }, { Text("Keep $k") })
+            }
+        }
+        val last = com.pluskey.toggles.AutoBackup.lastRun(ctx)
+        Text("Folder: $folder · last: " + (if (last == 0L) "never" else
+            java.text.SimpleDateFormat("d MMM, HH:mm", java.util.Locale.getDefault()).format(java.util.Date(last))),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton({ pickFolder.launch(null) }, Modifier.weight(1f)) { Text("Change folder") }
+            OutlinedButton({
+                onStatus(com.pluskey.toggles.AutoBackup.runNow(ctx)?.let { "Couldn't back up: $it" } ?: "Backup saved")
+            }, Modifier.weight(1f)) { Text("Back up now") }
+        }
+    }
+}
+
+@Composable
+fun WatchdogCard() {
+    val cfg by Store.config.collectAsState()
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var allowed by remember { androidx.compose.runtime.mutableStateOf(
+        ctx.getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled()) }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { allowed = it }
+    IconSection(R.drawable.ic_t_eye, "Watchdog") {
+        if (cfg.watchdog && !allowed) androidx.compose.material3.Button({
+            ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }, Modifier.fillMaxWidth()) { Text("Allow notifications so it can tell you") }
+        SwitchRow("Tell me if button access or Shizuku stops", cfg.watchdog) { v ->
+            Store.update { it.copy(watchdog = v) }
+            com.pluskey.toggles.Watchdog.check(ctx)
+        }
+        Text("Checks every 15 minutes and soon after a drop. Button access is switched back on by itself when it can " +
+            "(after one-tap setup); otherwise the notification takes you straight to the fix.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

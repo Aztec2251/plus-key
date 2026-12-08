@@ -69,6 +69,7 @@ enum class ActionType(val label: String) {
     RINGER_SOUND("Ringer: sound"),
     RINGER_VIBRATE("Ringer: vibrate"),
     RINGER_SILENT("Ringer: silent"),
+    SCRIPT("Run a saved script"),
 }
 
 enum class TileIcon(@DrawableRes val res: Int, val label: String, val hidden: Boolean = false) {
@@ -359,6 +360,17 @@ data class Config(
     /** Per-app refresh rate / brightness, by package. */
     val appDisplay: Map<String, AppDisplayRule> = emptyMap(),
     val gaming: Gaming = Gaming(),
+    /** Saved Terminal scripts (also usable as button actions). */
+    val scripts: List<Script> = emptyList(),
+    /** Home screen widget buttons (empty = first four toggles). */
+    val widgetItems: List<Action> = emptyList(),
+    /** Notify (with a fix) when button access or Shizuku stops. */
+    val watchdog: Boolean = true,
+    /** Automatic backups into [backupFolder] (a folder you picked), every [backupEveryDays], keeping [backupKeep]. */
+    val autoBackup: Boolean = false,
+    val backupFolder: String = "",
+    val backupEveryDays: Int = 1,
+    val backupKeep: Int = 7,
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }
@@ -449,3 +461,6 @@ data class Gaming(
     val clearBackground: Boolean = true,
     val plusAction: Action = Action(ActionType.NONE),
 )
+
+@Serializable
+data class Script(val id: String = UUID.randomUUID().toString(), val name: String, val cmd: String)

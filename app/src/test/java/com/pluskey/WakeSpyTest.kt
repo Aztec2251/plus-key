@@ -22,3 +22,12 @@ class WakeSpyTest {
         assertEquals(2.0, WakeSpy.uptimeHours("7200.5 1000.0"), 0.01)
     }
 }
+
+class PulsePatternTest {
+    @Test fun roundTrips() {
+        val p = com.pluskey.ui.PulsePattern.parse("60@80, 40, 120@50")
+        assertEquals(listOf(com.pluskey.ui.Pulse(0, 60, 80), com.pluskey.ui.Pulse(100, 120, 50)), p)
+        assertEquals("60@80, 40, 120@50", com.pluskey.ui.PulsePattern.format(p))
+        assertEquals(listOf(40L, 60L, 40L).toList(), com.pluskey.service.Haptics.parsePattern("40@20, 60, 40")!!.toList())
+    }
+}

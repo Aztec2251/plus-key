@@ -1,3 +1,4 @@
 <resources>
     <string name="a11y_desc">Lets PlusKey see button presses, know which app is open, and tap or swipe the screen for your key rules.</string>
+    <string name="widget_desc">Your toggles, flows, apps and scripts, one tap each.</string>
 </resources>

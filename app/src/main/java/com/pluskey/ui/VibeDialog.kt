@@ -1,5 +1,6 @@
 package com.pluskey.ui
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -73,10 +74,16 @@ fun VibeDialog(title: String, initial: Vibe?, onDismiss: () -> Unit, onSave: (Vi
                         }
                         PercentSlider("Strength", v.strength, 1..100, "%") { s -> v = v.copy(strength = s) }
                         if (usePattern) {
-                            OutlinedTextField(v.pattern, { v = v.copy(pattern = it) }, Modifier.fillMaxWidth(),
+                            var draw by remember { mutableStateOf(true) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                FilterChip(draw, { draw = true }, { Text("Draw") })
+                                FilterChip(!draw, { draw = false }, { Text("Type") })
+                            }
+                            if (draw) HapticDesigner(v.pattern, v.strength) { p -> v = v.copy(pattern = p) }
+                            else OutlinedTextField(v.pattern, { v = v.copy(pattern = it) }, Modifier.fillMaxWidth(),
                                 label = { Text("Pattern (ms)") }, placeholder = { Text("40, 80, 40, 80, 150") },
                                 singleLine = true, isError = !patternOk,
-                                supportingText = { Text("Buzz, pause, buzz, pause… in milliseconds") })
+                                supportingText = { Text("Buzz, pause, buzz… in ms. Add @strength to a buzz: 60@40") })
                         }
                         OutlinedButton({ Haptics.playVibe(ctx, current()) }, Modifier.fillMaxWidth(), enabled = patternOk) { Text("Test") }
                     }

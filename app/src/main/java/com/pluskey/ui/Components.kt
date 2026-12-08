@@ -117,6 +117,7 @@ fun describe(ctx: Context, a: Action): String = when (a.type) {
     ActionType.SHELL -> "Shell: ${a.text}"
     ActionType.TOGGLE -> "Flip " + (com.pluskey.model.Store.current.toggles.firstOrNull { it.id == a.pkg }?.title ?: "toggle")
     ActionType.RUN_FLOW -> "Run " + (com.pluskey.model.Store.current.flows.firstOrNull { it.id == a.pkg }?.name ?: "flow")
+    ActionType.SCRIPT -> "Script: " + (com.pluskey.model.Store.current.scripts.firstOrNull { it.id == a.pkg }?.name ?: "missing")
     else -> a.type.label
 }
 
@@ -145,6 +146,7 @@ fun actionIcon(a: Action): String {
         ActionType.RINGER_CYCLE, ActionType.RINGER_SOUND -> r(com.pluskey.R.drawable.ic_t_bell)
         ActionType.RINGER_VIBRATE -> r(com.pluskey.R.drawable.ic_t_vibration)
         ActionType.RINGER_SILENT -> r(com.pluskey.R.drawable.ic_t_bell_off)
+        ActionType.SCRIPT -> r(com.pluskey.R.drawable.ic_terminal)
         ActionType.NONE -> ""
     }
 }
@@ -181,6 +183,7 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
     var params by remember { mutableStateOf<ActionType?>(null) }
     var pickToggle by remember { mutableStateOf(false) }
     var pickFlow by remember { mutableStateOf(false) }
+    var pickScript by remember { mutableStateOf(false) }
 
     Box(modifier) {
         OutlinedButton({ menu = true }, Modifier.fillMaxWidth()) {
@@ -193,6 +196,7 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
                     ActionType.OPEN_APP -> pickApp = true
                     ActionType.TOGGLE -> pickToggle = true
                     ActionType.RUN_FLOW -> pickFlow = true
+                    ActionType.SCRIPT -> pickScript = true
                     ActionType.TAP, ActionType.SWIPE, ActionType.SHELL -> params = t
                     else -> onChange(Action(t))
                 }
@@ -245,6 +249,26 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
                 }
             },
             confirmButton = { TextButton({ pickFlow = false }) { Text("Cancel") } },
+        )
+    }
+
+    if (pickScript) {
+        val scripts = com.pluskey.model.Store.current.scripts
+        AlertDialog(
+            onDismissRequest = { pickScript = false },
+            title = { Text("Which script?") },
+            text = {
+                Column {
+                    if (scripts.isEmpty()) Text("Save one on the Terminal page first (Save as script).")
+                    scripts.forEach { s ->
+                        Text(s.name, Modifier.fillMaxWidth().clickable {
+                            pickScript = false
+                            onChange(Action(ActionType.SCRIPT, pkg = s.id))
+                        }.padding(vertical = 12.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton({ pickScript = false }) { Text("Cancel") } },
         )
     }
 

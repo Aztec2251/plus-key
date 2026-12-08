@@ -240,6 +240,13 @@
         </service>
 
         <receiver android:name=".flow.AlarmReceiver" android:exported="false" />
+        <receiver android:name=".toggles.WatchdogReceiver" android:exported="false" />
+        <receiver android:name=".ui.PlusWidget" android:exported="false" android:label="PlusKey">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
         <receiver android:name=".toggles.AlarmChargeReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />

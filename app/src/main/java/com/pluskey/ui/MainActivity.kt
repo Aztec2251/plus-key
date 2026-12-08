@@ -165,6 +165,8 @@ private fun Screen(tick: Int) {
                     HapticsCard()
                     FlashlightCard()
                     ShizukuCard()
+                    WatchdogCard()
+                    WidgetCard()
                     GamingCard()
                     AppDisplayCard()
                     MusicCard()
@@ -495,9 +497,27 @@ private fun QuickMenuCard() {
     }
 }
 
-/** Edit a list of quick menu choices: icon, action, move up, remove, add (up to 12). */
 @Composable
-private fun QuickList(items: List<Action>, onChange: (List<Action>) -> Unit) {
+fun WidgetCard() {
+    val cfg by Store.config.collectAsState()
+    val ctx = LocalContext.current
+    Section("Home screen widget") {
+        Text("Up to 8 one-tap buttons on dark glass: toggles (lit while on), flows, apps, scripts or any action. " +
+            "With none chosen it shows your first four toggles.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        QuickList(cfg.widgetItems, max = 8) { l -> Store.update { it.copy(widgetItems = l) } }
+        OutlinedButton({
+            val mgr = android.appwidget.AppWidgetManager.getInstance(ctx)
+            val ok = mgr.isRequestPinAppWidgetSupported &&
+                mgr.requestPinAppWidget(android.content.ComponentName(ctx, PlusWidget::class.java), null, null)
+            if (!ok) android.widget.Toast.makeText(ctx, "Long-press your home screen → Widgets → PlusKey", android.widget.Toast.LENGTH_LONG).show()
+        }, Modifier.fillMaxWidth()) { Text("Add to home screen") }
+    }
+}
+
+/** Edit a list of quick menu choices: icon, action, move up, remove, add (up to [max]). */
+@Composable
+private fun QuickList(items: List<Action>, max: Int = 12, onChange: (List<Action>) -> Unit) {
     items.forEachIndexed { i, a ->
         Row(verticalAlignment = Alignment.CenterVertically) {
             QuickIcon(actionIcon(a))
@@ -509,7 +529,7 @@ private fun QuickList(items: List<Action>, onChange: (List<Action>) -> Unit) {
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("✕") }
         }
     }
-    if (items.size < 12) OutlinedButton({ onChange(items + Action(ActionType.FLASHLIGHT)) }, Modifier.fillMaxWidth()) { Text("Add choice") }
+    if (items.size < max) OutlinedButton({ onChange(items + Action(ActionType.FLASHLIGHT)) }, Modifier.fillMaxWidth()) { Text("Add choice") }
 }
 
 /** Small icon for a quick menu row: app icon or the action's symbol. */

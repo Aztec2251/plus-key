@@ -37,5 +37,12 @@ class App : Application() {
             addAction(android.content.Intent.ACTION_SCREEN_OFF)
         })
         com.pluskey.toggles.StatusIcon.refreshAll(this)
+        com.pluskey.toggles.Watchdog.init(this)
+        // Keep the home screen widget in step with toggle states and its chosen buttons.
+        com.pluskey.flow.FlowEngine.scope.launch {
+            kotlinx.coroutines.flow.combine(Toggles.on, Toggles.value,
+                Store.config.map { Triple(it.widgetItems, it.toggles, it.look.accent) }.distinctUntilChanged()) { _, _, _ -> }
+                .collect { com.pluskey.ui.PlusWidget.updateAll(this@App) }
+        }
     }
 }
