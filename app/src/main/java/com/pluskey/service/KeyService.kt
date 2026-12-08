@@ -204,6 +204,22 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     // ---- actions ----
 
+    /** A picture of the screen right now (for the liquid glass quick menu), or null. */
+    suspend fun screenshot(): android.graphics.Bitmap? = kotlinx.coroutines.withTimeoutOrNull(800) {
+        kotlinx.coroutines.suspendCancellableCoroutine { c ->
+            runCatching {
+                takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                    override fun onSuccess(r: ScreenshotResult) {
+                        val b = runCatching { android.graphics.Bitmap.wrapHardwareBuffer(r.hardwareBuffer, r.colorSpace) }.getOrNull()
+                        r.hardwareBuffer.close()
+                        if (c.isActive) c.resumeWith(Result.success(b))
+                    }
+                    override fun onFailure(errorCode: Int) { if (c.isActive) c.resumeWith(Result.success(null)) }
+                })
+            }.onFailure { if (c.isActive) c.resumeWith(Result.success(null)) }
+        }
+    }
+
     fun run(a: Action) {
         val cfg = Store.current
         when (a.type) {
@@ -242,6 +258,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
                     val (label, sub) = com.pluskey.ui.quickLabel(this@KeyService, a)
                     com.pluskey.ui.ChoiceActivity.Option(label, sub, com.pluskey.ui.actionIcon(a))
                 }
+                if (cfg.look.liquidMenu) com.pluskey.ui.LiquidGlass.set(screenshot(), cfg.look.menuFrost)
                 val pick = com.pluskey.ui.ChoiceActivity.askRich(this@KeyService, "Quick menu", opts, cfg.quickMenuGrid) ?: return@launch
                 kotlinx.coroutines.delay(150) // let the menu close first (gestures, back…)
                 run(items[pick])

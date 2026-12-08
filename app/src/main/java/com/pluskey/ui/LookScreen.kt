@@ -133,6 +133,18 @@ fun LookScreen() {
         }
     }
 
+    IconSection(R.drawable.ic_more, "Quick menu glass") {
+        SwitchRow("Liquid glass (bends what's behind it)", look.liquidMenu) { v -> saveLook { it.copy(liquidMenu = v) } }
+        if (look.liquidMenu) {
+            PercentSlider("Edge bend", look.menuBend, 0..100, "%") { v -> saveLook { it.copy(menuBend = v) } }
+            PercentSlider("Frost", look.menuFrost, 0..100, "%") { v -> saveLook { it.copy(menuFrost = v) } }
+            PercentSlider("Darkness inside", look.menuTint, 0..80, "%") { v -> saveLook { it.copy(menuTint = v) } }
+        }
+        Text("Takes a quick picture of the screen when the menu opens and bends it at the glass edges, like iOS. " +
+            "Needs the button access (accessibility) service; turn it off and on once if the menu still looks flat.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
     IconSection(R.drawable.ic_t_eye, "Panels") {
         PercentSlider("Panel darkness (readability)", look.panel, 0..95, "%") { v -> saveLook { it.copy(panel = v) } }
         Text("Higher makes text easier to read over bright pictures; lower shows more of the background through the glass.",

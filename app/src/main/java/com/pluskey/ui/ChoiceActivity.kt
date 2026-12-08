@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.scaleIn
@@ -40,6 +41,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -99,6 +103,15 @@ class ChoiceActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setShowWhenLocked(true)
+        enableEdgeToEdge()
+        window.attributes = window.attributes.apply {
+            layoutInDisplayCutoutMode = android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        if (LiquidGlass.full == null && android.os.Build.VERSION.SDK_INT >= 31) {
+            // No picture of the screen: let the system blur whatever is behind instead.
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            window.attributes = window.attributes.apply { blurBehindRadius = 50 }
+        }
         id = intent.getIntExtra("id", 0)
         val title = intent.getStringExtra("title").orEmpty()
         val grid = intent.getBooleanExtra("grid", false)
@@ -113,32 +126,59 @@ class ChoiceActivity : ComponentActivity() {
     private fun Popup(title: String, options: List<Option>, grid: Boolean) {
         var shown by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { shown = true }
-        Box(
-            Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f))
-                .clickable(remember { MutableInteractionSource() }, null) { answer(null) }
-                .safeDrawingPadding().padding(18.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            AnimatedVisibility(shown, enter = fadeIn() + scaleIn(initialScale = 0.9f, transformOrigin = TransformOrigin.Center)) {
-                val shape = RoundedCornerShape(30.dp)
-                Column(
-                    Modifier.fillMaxWidth().heightIn(max = 620.dp).clip(shape)
-                        .glass(shape, Color(0xF0111117))
-                        .clickable(remember { MutableInteractionSource() }, null) {} // taps inside don't close it
-                        .padding(18.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        TextButton({ answer(null) }) { Text("Close") }
-                    }
-                    Spacer(Modifier.size(8.dp))
-                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (grid) options.indices.chunked(3).forEach { row ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                row.forEach { i -> Tile(options[i], Modifier.weight(1f)) { answer(i) } }
-                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+        val look = LocalLook.current
+        val full = LiquidGlass.full
+        val soft = LiquidGlass.soft
+        val liquid = full != null && soft != null && android.os.Build.VERSION.SDK_INT >= 33
+        var win by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+        var panelPos by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+        val density = androidx.compose.ui.platform.LocalDensity.current
+        val shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), blurRadius = 8f)
+
+        Box(Modifier.fillMaxSize().onSizeChanged { win = it }) {
+            if (liquid) {
+                // The screen exactly as it was, so the glass has something real to bend.
+                Image(full!!.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.FillBounds)
+            }
+            Box(
+                Modifier.fillMaxSize().background(Color.Black.copy(alpha = if (liquid) 0.16f else 0.35f))
+                    .clickable(remember { MutableInteractionSource() }, null) { answer(null) }
+                    .safeDrawingPadding().padding(18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                AnimatedVisibility(shown, enter = fadeIn() + scaleIn(initialScale = 0.92f, transformOrigin = TransformOrigin.Center)) {
+                    val shape = RoundedCornerShape(34.dp)
+                    val glassMod = if (liquid && win.width > 0) with(density) {
+                        Modifier.liquidGlass(soft!!, panelPos.x, panelPos.y, win.width.toFloat(), win.height.toFloat(),
+                            radiusPx = 34.dp.toPx(), bevelPx = 26.dp.toPx(),
+                            refractPx = (look.menuBend.coerceIn(0, 100) / 100f) * 42.dp.toPx(),
+                            tint = look.menuTint.coerceIn(0, 80) / 100f)
+                    } else Modifier.glass(shape, Color(0x99111117))
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.material3.LocalTextStyle provides MaterialTheme.typography.bodyLarge.copy(shadow = shadow),
+                    ) {
+                        Column(
+                            Modifier.fillMaxWidth().heightIn(max = 620.dp)
+                                .onGloballyPositioned { panelPos = it.positionInWindow() }
+                                .clip(shape).then(glassMod)
+                                .clickable(remember { MutableInteractionSource() }, null) {} // taps inside don't close it
+                                .padding(20.dp),
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(title, style = MaterialTheme.typography.titleLarge.copy(shadow = shadow), fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f))
+                                TextButton({ answer(null) }) { Text("Close", style = MaterialTheme.typography.labelLarge.copy(shadow = shadow)) }
                             }
-                        } else options.forEachIndexed { i, o -> RowItem(o) { answer(i) } }
+                            Spacer(Modifier.size(8.dp))
+                            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                if (grid) options.indices.chunked(3).forEach { row ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        row.forEach { i -> Tile(options[i], Modifier.weight(1f), shadow) { answer(i) } }
+                                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                    }
+                                } else options.forEachIndexed { i, o -> RowItem(o, shadow) { answer(i) } }
+                            }
+                        }
                     }
                 }
             }
@@ -160,35 +200,40 @@ class ChoiceActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun Tile(o: Option, modifier: Modifier, onClick: () -> Unit) {
-        val shape = RoundedCornerShape(22.dp)
+    private fun Tile(o: Option, modifier: Modifier, shadow: androidx.compose.ui.graphics.Shadow, onClick: () -> Unit) {
+        val shape = RoundedCornerShape(24.dp)
         Column(
-            modifier.clip(shape).glass(shape, Color(0x330B0B10)).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 6.dp),
+            modifier.clip(shape).glass(shape, Color(0x14FFFFFF), strength = 0.8f).clickable(onClick = onClick).padding(vertical = 14.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { OptionIcon(o.icon, 28) }
-            Text(o.label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, maxLines = 2,
+            Text(o.label, style = MaterialTheme.typography.labelLarge.copy(shadow = shadow), textAlign = TextAlign.Center, maxLines = 2,
                 overflow = TextOverflow.Ellipsis)
-            if (o.sub.isNotEmpty()) Text(o.sub, style = MaterialTheme.typography.labelSmall,
+            if (o.sub.isNotEmpty()) Text(o.sub, style = MaterialTheme.typography.labelSmall.copy(shadow = shadow),
                 color = MaterialTheme.colorScheme.primary, maxLines = 1)
         }
     }
 
     @Composable
-    private fun RowItem(o: Option, onClick: () -> Unit) {
-        val shape = RoundedCornerShape(18.dp)
+    private fun RowItem(o: Option, shadow: androidx.compose.ui.graphics.Shadow, onClick: () -> Unit) {
+        val shape = RoundedCornerShape(20.dp)
         Row(
-            Modifier.fillMaxWidth().clip(shape).glass(shape, Color(0x330B0B10)).clickable(onClick = onClick)
+            Modifier.fillMaxWidth().clip(shape).glass(shape, Color(0x14FFFFFF), strength = 0.8f).clickable(onClick = onClick)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (o.icon.isNotEmpty()) { OptionIcon(o.icon, 24); Spacer(Modifier.width(14.dp)) }
             Column(Modifier.weight(1f)) {
-                Text(o.label, style = MaterialTheme.typography.bodyLarge)
-                if (o.sub.isNotEmpty()) Text(o.sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                Text(o.label, style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow))
+                if (o.sub.isNotEmpty()) Text(o.sub, style = MaterialTheme.typography.bodySmall.copy(shadow = shadow), color = MaterialTheme.colorScheme.primary)
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        if (isFinishing) LiquidGlass.clear()
     }
 
     override fun onStop() {

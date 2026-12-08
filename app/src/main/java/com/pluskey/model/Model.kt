@@ -369,6 +369,14 @@ data class Look(
     val imageDim: Int = 45,
     /** Blur on the picture in dp, 0..30. */
     val imageBlur: Int = 0,
+    /** Quick menu as liquid glass over a picture of the screen. */
+    val liquidMenu: Boolean = true,
+    /** 0 = crystal clear, 100 = heavily frosted. */
+    val menuFrost: Int = 35,
+    /** How much the edge bends what's behind it, 0..100. */
+    val menuBend: Int = 60,
+    /** Darkening inside the glass for legible text, 0..80. */
+    val menuTint: Int = 22,
 )
 
 /** A key rule's own vibration, instead of the general one. */
