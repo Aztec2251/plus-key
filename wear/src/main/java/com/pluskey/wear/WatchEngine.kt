@@ -14,13 +14,20 @@ import com.pluskey.watch.WatchKey
  * It doesn't wait when it doesn't need to: a press fires the moment no longer mapping could still follow it,
  * and a long press fires while you're still holding when nothing longer starts with it.
  */
-class WatchEngine(private val run: (WatchAction) -> Unit, private val tick: () -> Unit) {
+class WatchEngine(
+    private val run: (WatchAction) -> Unit,
+    private val tick: () -> Unit,
+    /** Plays presses back to the system when they turned out not to be mapped (keyCode, scanCode, presses). */
+    private val replay: (Int, Int, String) -> Unit = { _, _, _ -> },
+) {
     private val main = Handler(Looper.getMainLooper())
     private var key: WatchKey? = null
     private var seq = ""
     private var down = false
     private var downAt = 0L
     private var swallowUp = false
+    private var lastCode = 0
+    private var lastScan = 0
 
     private fun cfg(): WatchConfig = W.store.current
 
@@ -39,6 +46,7 @@ class WatchEngine(private val run: (WatchAction) -> Unit, private val tick: () -
         val k = keyFor(ev) ?: return false
         if (!mapped(k)) return false
         if (ev.repeatCount > 0) return true
+        lastCode = ev.keyCode; lastScan = ev.scanCode
         if (ev.action == KeyEvent.ACTION_DOWN) onDown(k) else if (ev.action == KeyEvent.ACTION_UP) onUp(k)
         return true
     }
@@ -72,7 +80,10 @@ class WatchEngine(private val run: (WatchAction) -> Unit, private val tick: () -
         val k = key ?: return
         val code = seq
         seq = ""
-        val b = cfg().binding(k.id, code) ?: return
+        val b = cfg().binding(k.id, code)
+        if (b == null || b.action.type == com.pluskey.watch.WatchActionType.NONE) {
+            replay(if (lastCode != 0) lastCode else k.keyCode, lastScan, code); return
+        }
         run(b.action)
     }
 }

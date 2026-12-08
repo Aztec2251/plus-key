@@ -18,7 +18,7 @@ class WearListener : WearableListenerService() {
     override fun onMessageReceived(e: MessageEvent) {
         when (e.path) {
             WatchPaths.LEARN -> startActivity(Intent(this, LearnActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            WatchPaths.RESULT -> WatchActions.toast(this, String(e.data))
+            WatchPaths.RESULT -> PhoneCall.onReply(this, e.data)
             WatchPaths.HELLO -> W.scope.launch { SelfUpdate.publishVersion(applicationContext); W.app.publishApps() }
         }
     }
@@ -40,6 +40,7 @@ class WearListener : WearableListenerService() {
             val json = WatchLink.jsonOf(ev.dataItem) ?: return@forEach
             when (ev.dataItem.uri.path) {
                 WatchPaths.CONFIG -> runCatching { W.store.adopt(WatchJson.decodeFromString(WatchConfig.serializer(), json)) }
+                WatchPaths.REPLY -> PhoneCall.onReply(applicationContext, json.toByteArray())
                 WatchPaths.PHONE_INFO -> runCatching { W.phone.value = WatchJson.decodeFromString(PhoneInfo.serializer(), json) }
             }
         }

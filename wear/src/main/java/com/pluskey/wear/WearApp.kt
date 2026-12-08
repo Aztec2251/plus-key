@@ -30,6 +30,19 @@ class WearApp : Application() {
         super.onCreate()
         W.app = this
         store = WatchStore(this)
+        runCatching {
+            com.google.android.gms.wearable.Wearable.getMessageClient(this).addListener { e ->
+                if (e.path == WatchPaths.RESULT) PhoneCall.onReply(this, e.data)
+            }
+            com.google.android.gms.wearable.Wearable.getDataClient(this).addListener { b ->
+                b.forEach { ev ->
+                    if (ev.type == com.google.android.gms.wearable.DataEvent.TYPE_CHANGED && ev.dataItem.uri.path == WatchPaths.REPLY)
+                        WatchLink.jsonOf(ev.dataItem)?.let { PhoneCall.onReply(this, it.toByteArray()) }
+                }
+                b.release()
+            }
+        }
+        WatchShizuku.init(this)
         W.scope.launch {
             store.pull()
             WatchLink.getAll(this@WearApp, WatchPaths.PHONE_INFO).firstOrNull()?.let {

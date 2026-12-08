@@ -58,6 +58,18 @@ object PhoneWatch {
     fun init(ctx: Context) {
         app = ctx.applicationContext
         store = WatchStore(app)
+        // Listen while PlusKey is running too, not only through the manifest service: OnePlus phones can
+        // refuse to start an app in the background for the watch, and then requests got lost.
+        runCatching {
+            com.google.android.gms.wearable.Wearable.getMessageClient(app).addListener { e -> onMessage(app, e.path, e.data) }
+            com.google.android.gms.wearable.Wearable.getDataClient(app).addListener { b ->
+                b.forEach { ev ->
+                    if (ev.type == DataEvent.TYPE_CHANGED && ev.dataItem.uri.path == WatchPaths.REQUEST)
+                        WatchLink.jsonOf(ev.dataItem)?.let { onMessage(app, WatchPaths.RUN, it.toByteArray()) }
+                }
+                b.release()
+            }
+        }
         FlowEngine.scope.launch {
             refresh()
             // Keep the watch's list of phone toggles and flows current.
@@ -125,6 +137,37 @@ object PhoneWatch {
         runCatching { apps.value = WatchJson.decodeFromString(ListSerializer(WatchApp.serializer()), json) }
     }
 
+    private val seen = ArrayDeque<String>()
+
+    /** True the first time a request id is seen (the live listener and the service both get each message). */
+    @Synchronized private fun firstTime(id: String): Boolean {
+        if (id in seen) return false
+        seen.addLast(id); if (seen.size > 40) seen.removeFirst()
+        return true
+    }
+
+    /** Last few requests from the watch, newest first, for the Watch page. */
+    val log = MutableStateFlow<List<String>>(emptyList())
+
+    fun onMessage(ctx: Context, path: String, data: ByteArray) {
+        if (path == WatchPaths.INSTALL_STATUS) { updateNote.value = String(data); return }
+        if (path != WatchPaths.RUN) return
+        val req = runCatching { WatchJson.decodeFromString(PhoneRequest.serializer(), String(data)) }.getOrNull() ?: return
+        if (!firstTime(req.id)) return
+        if (System.currentTimeMillis() - req.at > 60_000) return // stale (a synced copy that arrived late)
+        FlowEngine.scope.launch {
+            val res = runCatching { handle(ctx, req) }
+            val text = res.getOrElse { "Failed: ${it.message}" }
+            val failed = res.isFailure || text?.startsWith("Turn on") == true || text?.contains("failed") == true ||
+                text?.startsWith("No ") == true || text?.contains("gone") == true
+            val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+            log.value = (listOf("$time  ${req.type.label}" + (text?.let { " → $it" } ?: " → done")) + log.value).take(8)
+            val reply = WatchJson.encodeToString(com.pluskey.watch.PhoneReply.serializer(), com.pluskey.watch.PhoneReply(req.id, text ?: "", failed))
+            launch { WatchLink.put(ctx, WatchPaths.REPLY, reply) }
+            WatchLink.send(ctx, WatchPaths.RESULT, reply)
+        }
+    }
+
     /** Asks the watch to open its "press a button" screen. */
     suspend fun learn(): Boolean = WatchLink.send(app, WatchPaths.LEARN) > 0
 
@@ -145,7 +188,7 @@ object PhoneWatch {
             WatchActionType.PHONE_PLAY_PAUSE -> media(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             WatchActionType.PHONE_NEXT -> media(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)
             WatchActionType.PHONE_PREVIOUS -> media(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-            WatchActionType.PHONE_FLASHLIGHT -> action(Action(ActionType.FLASHLIGHT))
+            WatchActionType.PHONE_FLASHLIGHT -> PhoneTorch.toggle(ctx)
             WatchActionType.PHONE_ACTION -> runCatching { WatchJson.decodeFromString(Action.serializer(), r.arg) }.getOrNull()
                 ?.let { action(it) } ?: "That action couldn't be read"
             WatchActionType.FIND_PHONE -> Finder.toggle(ctx)
@@ -203,16 +246,7 @@ class FinderStopReceiver : BroadcastReceiver() {
 
 /** Messages and synced data from the watch. */
 class PhoneWearService : WearableListenerService() {
-    override fun onMessageReceived(e: MessageEvent) {
-        if (e.path == WatchPaths.INSTALL_STATUS) { PhoneWatch.updateNote.value = String(e.data); return }
-        if (e.path != WatchPaths.RUN) return
-        val req = runCatching { WatchJson.decodeFromString(PhoneRequest.serializer(), String(e.data)) }.getOrNull() ?: return
-        val ctx = applicationContext
-        FlowEngine.scope.launch {
-            val reply = runCatching { PhoneWatch.handle(ctx, req) }.getOrElse { "Failed: ${it.message}" }
-            if (reply != null) WatchLink.send(ctx, WatchPaths.RESULT, reply)
-        }
-    }
+    override fun onMessageReceived(e: MessageEvent) = PhoneWatch.onMessage(applicationContext, e.path, e.data)
 
     override fun onDataChanged(events: DataEventBuffer) {
         events.forEach { ev ->
@@ -222,7 +256,35 @@ class PhoneWearService : WearableListenerService() {
                 WatchPaths.CONFIG -> runCatching { PhoneWatch.store.adopt(WatchJson.decodeFromString(WatchConfig.serializer(), json)) }
                 WatchPaths.WATCH_APPS -> PhoneWatch.takeApps(json)
                 WatchPaths.VERSION -> PhoneWatch.takeVersion(json)
+                WatchPaths.REQUEST -> PhoneWatch.onMessage(applicationContext, WatchPaths.RUN, json.toByteArray())
             }
         }
+    }
+}
+
+/** The phone's flashlight for the watch. Works without the accessibility service; knows the real on/off state. */
+object PhoneTorch {
+    private var id: String? = null
+    @Volatile private var on = false
+    private var watching = false
+
+    fun toggle(ctx: Context): String {
+        val cm = ctx.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        val cam = id ?: cm.cameraIdList.firstOrNull { c ->
+            val ch = cm.getCameraCharacteristics(c)
+            ch.get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true &&
+                ch.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING) == android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK
+        } ?: return "This phone has no flashlight"
+        id = cam
+        if (!watching) {
+            watching = true
+            cm.registerTorchCallback(object : android.hardware.camera2.CameraManager.TorchCallback() {
+                override fun onTorchModeChanged(c: String, enabled: Boolean) { if (c == cam) on = enabled }
+            }, android.os.Handler(android.os.HandlerThread("torch").apply { start() }.looper))
+            Thread.sleep(60) // the callback reports the current state right away
+        }
+        val want = !on
+        return runCatching { com.pluskey.service.Torch.set(ctx, cam, want); on = want; if (want) "Phone flashlight on" else "Phone flashlight off" }
+            .getOrElse { "Flashlight failed: ${it.message}" }
     }
 }

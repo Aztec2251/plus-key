@@ -7,6 +7,8 @@ import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -267,10 +269,7 @@ private fun App() {
         }
 
         composable("phone") {
-            fun run(t: WatchActionType, arg: String = "") = W.scope.launch {
-                if (WatchLink.send(ctx, WatchPaths.RUN, WatchJson.encodeToString(PhoneRequest.serializer(), PhoneRequest(t, arg))) == 0)
-                    WatchActions.toast(ctx, "Phone isn't connected")
-            }
+            fun run(t: WatchActionType, arg: String = "") = PhoneCall.run(ctx, t, arg)
             Screen {
                 item { ListHeader { Text("Phone") } }
                 item { Nav("Find my phone", primary = true) { run(WatchActionType.FIND_PHONE) } }
@@ -286,6 +285,27 @@ private fun App() {
         composable("settings") {
             Screen {
                 item { ListHeader { Text("Settings") } }
+                item {
+                    val st by WatchShizuku.state.collectAsState()
+                    val rep by WatchShizuku.report.collectAsState()
+                    LaunchedEffect(Unit) { WatchShizuku.refresh() }
+                    Column(Modifier.fillMaxWidth()) {
+                        Chip(
+                            onClick = {
+                                if (st == WatchShizuku.State.NEEDS_PERMISSION) WatchShizuku.requestPermission() else WatchShizuku.refresh()
+                            },
+                            label = { Text("Shizuku") },
+                            secondaryLabel = { Text(st.label) },
+                            colors = if (st == WatchShizuku.State.READY) ChipDefaults.primaryChipColors() else ChipDefaults.secondaryChipColors(),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            if (st == WatchShizuku.State.READY) rep.ifEmpty { "Mapped buttons no longer do their own job." }
+                            else "With Shizuku running, mapped buttons stop doing their own job, and the main button can be mapped.",
+                            style = MaterialTheme.typography.caption2, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
                 item {
                     ToggleChip(cfg.vibrate, { v -> W.scope.launch { W.store.edit { it.copy(vibrate = v) } } },
                         label = { Text("Vibrate on press") }, modifier = Modifier.fillMaxWidth(),

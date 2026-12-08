@@ -21,6 +21,10 @@ object WatchPaths {
     const val RESULT = "/pluskey/result"
     /** Watch's installed version ([WatchVersion]). */
     const val VERSION = "/pluskey/watch_version"
+    /** Watch → phone [PhoneRequest] as a synced data item: the second route, in case the message is lost. */
+    const val REQUEST = "/pluskey/request"
+    /** Phone → watch [PhoneReply] as a synced data item. */
+    const val REPLY = "/pluskey/reply"
     /** Channel phone → watch carrying a new watch APK. */
     const val APK = "/pluskey/apk"
     /** Watch → phone: how an update went (plain text). */
@@ -30,7 +34,7 @@ object WatchPaths {
 }
 
 @Serializable
-data class WatchVersion(val code: Long, val name: String, val canInstall: Boolean)
+data class WatchVersion(val code: Long, val name: String, val canInstall: Boolean, val buttons: String = "")
 
 /** A watch button PlusKey has learned. Matched by [scanCode] when it has one, else by [keyCode]. */
 @Serializable
@@ -99,7 +103,11 @@ data class WatchApp(val pkg: String, val label: String)
 
 /** Watch → phone. */
 @Serializable
-data class PhoneRequest(val type: WatchActionType, val arg: String = "")
+data class PhoneRequest(val type: WatchActionType, val arg: String = "", val id: String = UUID.randomUUID().toString(), val at: Long = System.currentTimeMillis())
+
+/** Phone → watch: the answer to a [PhoneRequest] with the same [id]. Empty [text] = done, nothing to show. */
+@Serializable
+data class PhoneReply(val id: String = "", val text: String = "", val failed: Boolean = false)
 
 /** Press codes: S = short, L = long. */
 object WatchCodes {

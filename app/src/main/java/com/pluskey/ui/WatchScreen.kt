@@ -44,6 +44,13 @@ fun WatchScreen() {
             style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
             color = if (connected.isEmpty()) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
         Hint("Map your watch's buttons here or on the watch itself; changes on either side show up on the other.")
+        val wv by PhoneWatch.watchVersion.collectAsState()
+        wv?.buttons?.takeIf { it.isNotEmpty() }?.let { Text("Watch buttons: $it", style = MaterialTheme.typography.bodyMedium) }
+        val log by PhoneWatch.log.collectAsState()
+        if (log.isNotEmpty()) {
+            Text("Requests from the watch", style = MaterialTheme.typography.labelLarge)
+            log.forEach { Hint(it) }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ scope.launch { PhoneWatch.refresh(); note = "Up to date" } }) { Text("Refresh") }
         }
@@ -57,7 +64,9 @@ fun WatchScreen() {
                 "3. Let it install its own updates from the phone:\n" +
                 "adb shell appops set com.pluskey REQUEST_INSTALL_PACKAGES allow\n" +
                 "4. Learn a button below (or on the watch: PlusKey → Buttons → Add a button).\n" +
-                "The watch's main (power) button usually can't be taken over; side buttons and the back button can.",
+                "5. So a button stops doing its own job (and to use the main button): run Shizuku on the watch and allow PlusKey " +
+                "(PlusKey on the watch → Settings → Shizuku). Then PlusKey takes those buttons over completely and hands back " +
+                "every press you haven't mapped.",
         )
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     }

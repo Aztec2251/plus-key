@@ -21,7 +21,7 @@ import java.io.InputStream
 object SelfUpdate {
     fun version(ctx: Context): WatchVersion {
         val pi = ctx.packageManager.getPackageInfo(ctx.packageName, 0)
-        return WatchVersion(pi.longVersionCode, pi.versionName ?: "", ctx.packageManager.canRequestPackageInstalls())
+        return WatchVersion(pi.longVersionCode, pi.versionName ?: "", ctx.packageManager.canRequestPackageInstalls(), WatchShizuku.summary())
     }
 
     suspend fun publishVersion(ctx: Context) {

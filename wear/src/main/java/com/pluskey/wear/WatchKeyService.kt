@@ -29,7 +29,7 @@ class WatchKeyService : AccessibilityService() {
         @Volatile var instance: WatchKeyService? = null
     }
 
-    private val engine = WatchEngine({ a -> buzz(); WatchActions.run(this, a) }, { buzz(light = true) })
+    private val engine = WatchEngine({ a -> buzz(); WatchActions.run(this, a) }, { buzz(light = true) }, WatchShizuku::replay)
 
     override fun onServiceConnected() { instance = this }
     override fun onDestroy() { instance = null; super.onDestroy() }
@@ -37,6 +37,9 @@ class WatchKeyService : AccessibilityService() {
     override fun onInterrupt() {}
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
+        // Presses PlusKey handed back to the system itself (Shizuku): let them through untouched.
+        if (event.deviceId == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+        if (event.scanCode != 0) WatchShizuku.sawByAccessibility(event.scanCode)
         if (WatchRecorder.handle(event)) return true
         return engine.onKeyEvent(event)
     }
@@ -63,9 +66,10 @@ object WatchRecorder {
     private var isDown = false
     private var lastLearn = 0L
 
-    fun learn(cb: (KeyEvent) -> Unit) { stop(); learn = cb }
-    fun presses(key: com.pluskey.watch.WatchKey, cb: (Char) -> Unit) { stop(); pressKey = key; onPress = cb }
-    fun stop() { learn = null; pressKey = null; onPress = null; isDown = false }
+    val active get() = learn != null || onPress != null
+    fun learn(cb: (KeyEvent) -> Unit) { stop(); learn = cb; WatchShizuku.sync() }
+    fun presses(key: com.pluskey.watch.WatchKey, cb: (Char) -> Unit) { stop(); pressKey = key; onPress = cb; WatchShizuku.sync() }
+    fun stop() { val was = active; learn = null; pressKey = null; onPress = null; isDown = false; if (was) WatchShizuku.sync() }
 
     fun handle(ev: KeyEvent): Boolean {
         learn?.let { cb ->
@@ -151,10 +155,7 @@ object WatchActions {
                     toast(ctx, if (on) "Do not disturb off" else "Do not disturb on")
                 }
             }
-            else -> if (a.type.phone) W.scope.launch {
-                val n = WatchLink.send(ctx, WatchPaths.RUN, WatchJson.encodeToString(PhoneRequest.serializer(), PhoneRequest(a.type, a.arg)))
-                if (n == 0) toast(ctx, "Phone isn't connected")
-            }
+            else -> if (a.type.phone) PhoneCall.run(ctx, a.type, a.arg)
         }
     }
 
