@@ -47,12 +47,17 @@ uniform float core;
 layout(color) uniform half4 tint;
 
 half4 main(float2 xy) {
-    float dy = max(abs(xy.y - key.y) - halfLen, 0.0);
+    // Distance from a strip the length of the key, so the light is even along it...
+    float t = abs(xy.y - key.y);
+    float dy = max(t - halfLen, 0.0);
     float d = length(float2(xy.x - key.x, dy)) / reach;
     if (d >= 1.0) return half4(0.0);
-    float f = pow(1.0 - d, fall);
-    float a = clamp(peak * f, 0.0, 1.0);
-    float w = clamp(core * pow(1.0 - d, fall * 3.0), 0.0, 1.0);
+    // ...easing off slightly toward its ends, so the ends never read brighter than the middle.
+    float g = 1.0 - 0.25 * pow(min(t, halfLen) / max(halfLen, 1.0), 2.0);
+    float f = pow(1.0 - d, fall) * g;
+    // Soft saturation: no flat, hard-edged plateau at high intensity.
+    float a = 1.0 - exp(-peak * 1.3 * f);
+    float w = clamp(core * pow(1.0 - d, fall * 3.0) * g, 0.0, 1.0);
     half3 rgb = mix(tint.rgb, half3(1.0), half(w));
     return half4(rgb * half(a), half(a));
 }
