@@ -145,6 +145,11 @@ object Toggles {
 
     suspend fun exec(cmd: String): Result {
         Regex("""^\s*@app\s+gaming\s+(on|off)\s*$""").find(cmd)?.let { return GamingMode.set(it.groupValues[1] == "on") }
+        Regex("""^\s*@app\s+eco\s+(on|off)\s*$""").find(cmd)?.let {
+            val v = it.groupValues[1] == "on"
+            if (!v) EcoMode.userOff()
+            return EcoMode.set(v)
+        }
         appCommand(cmd)?.let { return it }
         flowCommand(cmd)?.let { return it }
         if (!ShizukuBridge.awaitReady()) return Result(false, "Shizuku isn't connected")
@@ -249,6 +254,11 @@ object Toggles {
             title = "Gaming mode", icon = TileIcon.GAME, offIcon = TileIcon.GAME_X,
             onCmd = "@app gaming on", offCmd = "@app gaming off",
             statusCmd = "@app gaming status", onMatch = "on",
+        ),
+        Toggle(
+            title = "Eco mode", icon = TileIcon.LEAF, offIcon = TileIcon.LEAF_X,
+            onCmd = "@app eco on", offCmd = "@app eco off",
+            statusCmd = "@app eco status", onMatch = "on",
         ),
         Toggle(
             title = "Dark mode", icon = TileIcon.MOON,

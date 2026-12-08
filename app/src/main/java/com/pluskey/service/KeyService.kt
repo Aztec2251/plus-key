@@ -150,7 +150,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     /** Per-app refresh rate: the notification shade / lock screen and home screens count as system UI. */
     private fun refreshForTop() {
-        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on) return
+        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on && !com.pluskey.toggles.EcoMode.on) return
         val screenH = resources.displayMetrics.heightPixels
         val keyguard = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
         // The shade and quick settings are one tall system window from System UI. Its title is checked first
@@ -171,7 +171,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     private var shadeDown = false
 
     private fun rateFor(pkg: String, shade: Boolean) {
-        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on) return
+        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on && !com.pluskey.toggles.EcoMode.on) return
         com.pluskey.toggles.RefreshRate.onWindow(pkg, pkg in launcherPkgs, shade)
     }
 

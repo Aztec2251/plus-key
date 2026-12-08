@@ -377,6 +377,8 @@ data class Config(
     val appDisplay: Map<String, AppDisplayRule> = emptyMap(),
     val gaming: Gaming = Gaming(),
     val refresh: RefreshConfig = RefreshConfig(),
+    val battery: BatteryCfg = BatteryCfg(),
+    val eco: EcoCfg = EcoCfg(),
     /** Saved Terminal scripts (also usable as button actions). */
     val scripts: List<Script> = emptyList(),
     /** Home screen widget buttons (empty = first four toggles). */
@@ -498,4 +500,39 @@ data class RefreshConfig(
     val high: Int = 165,
     /** Rate held while locked, 0 = off. */
     val lockRate: Int = 0,
+)
+
+/** Battery page: alerts and corrections. 0 = off / automatic. */
+@Serializable
+data class BatteryCfg(
+    /** Alert when charging reaches this %. */
+    val chargeAlert: Int = 0,
+    /** Alert when the battery gets this hot, in °C. */
+    val tempAlert: Int = 0,
+    /** Alert when the screen-off drain goes over this, in tenths of a %/hour. */
+    val drainAlert: Int = 0,
+    /** The battery's design capacity in mAh; 0 = read it from the phone. */
+    val designMah: Int = 0,
+    /** Flip the current's sign, for phones that report it backwards. */
+    val flipCurrent: Boolean = false,
+)
+
+/** Eco mode: savings that don't use Android's battery saver, so nothing gets limited. */
+@Serializable
+data class EcoCfg(
+    /** Highest refresh rate while Eco is on; 0 = leave it. */
+    val refreshCap: Int = 120,
+    /** Put the phone into deep sleep a minute after the screen goes off. */
+    val deepSleep: Boolean = true,
+    /** Stop Wi-Fi and Bluetooth scanning while they're switched off. */
+    val scanOff: Boolean = true,
+    /** Half-length animations. */
+    val fastAnim: Boolean = true,
+    val darkMode: Boolean = false,
+    /** Clear cached background apps a minute after the screen goes off. */
+    val clearBackground: Boolean = false,
+    /** Turn on by itself at or below this %; 0 = never. */
+    val autoBelow: Int = 0,
+    /** Turn off by itself when you plug in (only if it turned on by itself). */
+    val offWhenCharging: Boolean = true,
 )

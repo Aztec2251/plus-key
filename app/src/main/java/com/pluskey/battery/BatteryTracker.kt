@@ -1,0 +1,342 @@
+package com.pluskey.battery
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.PowerManager
+import android.os.SystemClock
+import com.pluskey.R
+import com.pluskey.flow.FlowEngine
+import com.pluskey.model.Store
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import kotlin.math.abs
+
+/** One reading. [mA]: + charging, − discharging. [charge]: mAh left, −1 if the phone doesn't say. */
+data class Sample(
+    val t: Long, val level: Int, val mA: Int, val mV: Int, val temp: Int, val charge: Int,
+    val plugged: Boolean, val screen: Boolean, val real: Long, val up: Long,
+)
+
+/** Battery use since the phone was last unplugged, split by screen on and off. */
+@Serializable
+data class Session(
+    val start: Long = System.currentTimeMillis(),
+    val startLevel: Int = -1,
+    val onMs: Long = 0, val offMs: Long = 0,
+    /** Use in hundredths of a % (finer than the 1% steps the phone reports, when the charge counter is there). */
+    val onUse: Int = 0, val offUse: Int = 0,
+    val onMah: Int = 0, val offMah: Int = 0,
+    /** Screen-off time spent in deep sleep vs. held awake. */
+    val sleepMs: Long = 0, val awakeMs: Long = 0,
+    val charging: Boolean = false,
+    /** For a charging session: % and mAh added. */
+    val gained: Int = 0, val gainedMah: Int = 0,
+) {
+    val totalMs get() = onMs + offMs
+    val totalUse get() = onUse + offUse
+    val totalMah get() = onMah + offMah
+}
+
+/** Records the battery in the background (as long as PlusKey's accessibility service keeps it running). */
+object BatteryTracker {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private const val KEEP_MS = 3 * 24 * 3600_000L
+    private lateinit var app: Context
+    private val samples = ArrayList<Sample>()
+    private var job: Job? = null
+    private var screenOn = true
+
+    /** Bumped on every new sample so screens can redraw. */
+    val tick = MutableStateFlow(0)
+    val session = MutableStateFlow(Session())
+    val lastSession = MutableStateFlow<Session?>(null)
+
+    @Synchronized fun history(): List<Sample> = samples.toList()
+
+    fun init(ctx: Context) {
+        app = ctx.applicationContext
+        screenOn = app.getSystemService(PowerManager::class.java).isInteractive
+        load()
+        app.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                when (i.action) {
+                    Intent.ACTION_SCREEN_ON -> { record(); screenOn = true; record() }
+                    Intent.ACTION_SCREEN_OFF -> { record(); screenOn = false; record() }
+                    else -> record()
+                }
+            }
+        }, IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+        })
+        job?.cancel()
+        // Steady readings: every 30 s with the screen on, every 2 min with it off (these pause in deep sleep,
+        // which is fine: the gap itself is what tells deep sleep apart).
+        job = FlowEngine.scope.launch {
+            while (true) {
+                record()
+                delay(if (screenOn) 30_000 else 120_000)
+            }
+        }
+    }
+
+    /* ---------- reading the battery ---------- */
+
+    private fun sticky() = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+
+    /** A fresh reading, without storing it. */
+    fun read(): Sample {
+        val bm = app.getSystemService(BatteryManager::class.java)
+        val i = sticky()
+        val level = i?.let { it.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / it.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1) }
+            ?: bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        val plugged = (i?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        val status = i?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) ?: 0
+        val charging = plugged && (status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL)
+        var raw = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+        if (raw == Int.MIN_VALUE) raw = 0
+        // Some phones report µA, some mA; and the sign varies, so it's taken from whether it's charging.
+        val ma = (if (abs(raw) > 30_000) raw / 1000 else raw).let { abs(it) * if (charging) 1 else -1 }
+            .let { if (Store.current.battery.flipCurrent) -it else it }
+        var cc = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        cc = if (cc == Int.MIN_VALUE || cc <= 0) -1 else if (cc > 100_000) cc / 1000 else cc
+        return Sample(
+            System.currentTimeMillis(), level, ma, i?.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) ?: 0,
+            i?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0, cc, plugged, screenOn,
+            SystemClock.elapsedRealtime(), SystemClock.uptimeMillis(),
+        )
+    }
+
+    fun cycles(): Int? = sticky()?.getIntExtra("android.os.extra.CYCLE_COUNT", -1)?.takeIf { it >= 0 }
+
+    /** The battery's design capacity: your setting, else the phone's power profile. */
+    fun designMah(): Int {
+        Store.current.battery.designMah.takeIf { it > 0 }?.let { return it }
+        return designCache ?: runCatching {
+            val c = Class.forName("com.android.internal.os.PowerProfile")
+            val p = c.getConstructor(Context::class.java).newInstance(app)
+            (c.getMethod("getBatteryCapacity").invoke(p) as Double).toInt()
+        }.getOrNull()?.takeIf { it > 500 }.also { designCache = it } ?: 5000
+    }
+    private var designCache: Int? = null
+
+    /* ---------- recording ---------- */
+
+    @Synchronized
+    fun record() {
+        if (!::app.isInitialized) return
+        val s = read()
+        val prev = samples.lastOrNull()
+        samples += s
+        val cutoff = s.t - KEEP_MS
+        while (samples.isNotEmpty() && samples.first().t < cutoff) samples.removeAt(0)
+        if (prev != null) account(prev, s)
+        alerts(prev, s)
+        com.pluskey.toggles.EcoMode.onBattery(s)
+        tick.value++
+        if (++unsaved >= 5 || prev?.plugged != s.plugged || prev.screen != s.screen) save()
+    }
+    private var unsaved = 0
+
+    private fun account(a: Sample, b: Sample) {
+        var cur = session.value
+        // Plugging in or unplugging starts a new session; the old one is kept as "last session".
+        if (a.plugged != b.plugged || cur.startLevel < 0) {
+            if (cur.startLevel >= 0 && cur.totalMs > 60_000) lastSession.value = cur
+            cur = Session(start = b.t, startLevel = b.level, charging = b.plugged)
+            session.value = cur
+            return
+        }
+        val dt = (b.real - a.real).coerceAtLeast(0)
+        if (dt > 6 * 3600_000L) return // a gap this long (PlusKey wasn't running) can't be split honestly
+        val up = (b.up - a.up).coerceIn(0, dt)
+        val dMah = if (a.charge > 0 && b.charge > 0) a.charge - b.charge else 0
+        val full = fullMah()
+        // Prefer the charge counter for finer steps; fall back to the 1% level.
+        val dUse = if (a.charge > 0 && b.charge > 0 && full > 0) dMah * 10_000 / full else (a.level - b.level) * 100
+        session.value = if (cur.charging) cur.copy(
+            onMs = cur.onMs + if (a.screen) dt else 0, offMs = cur.offMs + if (!a.screen) dt else 0,
+            gained = cur.gained + (-dUse).coerceAtLeast(0), gainedMah = cur.gainedMah + (-dMah).coerceAtLeast(0),
+        ) else if (a.screen) cur.copy(onMs = cur.onMs + dt, onUse = cur.onUse + dUse.coerceAtLeast(0), onMah = cur.onMah + dMah.coerceAtLeast(0))
+        else cur.copy(
+            offMs = cur.offMs + dt, offUse = cur.offUse + dUse.coerceAtLeast(0), offMah = cur.offMah + dMah.coerceAtLeast(0),
+            sleepMs = cur.sleepMs + (dt - up), awakeMs = cur.awakeMs + up,
+        )
+    }
+
+    fun resetSession() {
+        val s = samples.lastOrNull() ?: return
+        session.value = Session(start = s.t, startLevel = s.level, charging = s.plugged)
+        save()
+    }
+
+    /* ---------- health ---------- */
+
+    /**
+     * The battery's real capacity now, estimated from the charge counter: the mAh it reports divided by the %
+     * it's at, averaged over recent readings above 20%. Null when the phone doesn't report a charge counter.
+     */
+    fun estimatedFullMah(): Int? {
+        val r = history().filter { it.charge > 0 && it.level in 20..100 }.takeLast(400).map { it.charge * 100.0 / it.level }
+        if (r.size < 3) return null
+        return r.sorted()[r.size / 2].toInt()
+    }
+
+    fun fullMah() = estimatedFullMah() ?: designMah()
+
+    /** Raw numbers from the battery chip, read through Shizuku (null fields: this phone doesn't share them). */
+    data class Chip(val fullMah: Int?, val designMah: Int?, val cycles: Int?)
+
+    suspend fun chip(): Chip? {
+        val out = com.pluskey.shell.ShizukuBridge.exec(
+            "cd /sys/class/power_supply/battery 2>/dev/null && for f in charge_full charge_full_design cycle_count; do echo \"\$f=\$(cat \$f 2>/dev/null)\"; done",
+        ) ?: return null
+        fun v(k: String) = Regex("$k=(\\d+)").find(out)?.groupValues?.get(1)?.toLongOrNull()
+        fun mah(x: Long?) = x?.let { if (it > 100_000) (it / 1000).toInt() else it.toInt() }?.takeIf { it > 0 }
+        return Chip(mah(v("charge_full")), mah(v("charge_full_design")), v("cycle_count")?.toInt())
+    }
+
+    /* ---------- estimates ---------- */
+
+    /** % per hour from a session's use over a time. */
+    fun rate(use: Int, ms: Long) = if (ms < 60_000) 0.0 else use / 100.0 / (ms / 3_600_000.0)
+
+    /** Hours left at the session's mix of screen on and off; null if there's not enough to go on yet. */
+    fun hoursLeft(level: Int, s: Session = session.value): Double? {
+        val r = rate(s.totalUse, s.totalMs).takeIf { s.totalMs > 15 * 60_000 && it > 0.05 } ?: return null
+        return level / r
+    }
+
+    /** Hours to full while charging, from the current. */
+    fun hoursToFull(s: Sample): Double? {
+        if (!s.plugged || s.mA <= 50) return null
+        val need = fullMah() * (100 - s.level) / 100.0
+        return need / s.mA
+    }
+
+    /** Screen-off stretches of at least [minMs] in the history, newest first. */
+    data class Stretch(val from: Sample, val to: Sample, val sleepMs: Long) {
+        val ms get() = to.real - from.real
+        val use get() = from.level - to.level
+        val mah get() = if (from.charge > 0 && to.charge > 0) from.charge - to.charge else -1
+    }
+
+    fun nights(minMs: Long = 2 * 3600_000L): List<Stretch> {
+        val h = history()
+        val out = ArrayList<Stretch>()
+        var start = -1
+        for (k in h.indices) {
+            val off = !h[k].screen && !h[k].plugged
+            if (off && start < 0) start = k
+            if ((!off || k == h.lastIndex) && start >= 0) {
+                val end = if (off) k else k - 1
+                if (end > start) {
+                    val a = h[start]; val b = h[end]
+                    if (b.real - a.real >= minMs) {
+                        var sleep = 0L
+                        for (j in start + 1..end) sleep += ((h[j].real - h[j - 1].real) - (h[j].up - h[j - 1].up)).coerceAtLeast(0)
+                        out += Stretch(a, b, sleep)
+                    }
+                }
+                start = -1
+            }
+        }
+        return out.reversed()
+    }
+
+    /* ---------- alerts ---------- */
+
+    private var chargeAlerted = false
+    private var tempAlertedAt = 0L
+    private var drainAlerted = false
+
+    private fun alerts(prev: Sample?, s: Sample) {
+        val c = Store.current.battery
+        if (!s.plugged) chargeAlerted = false
+        if (c.chargeAlert > 0 && s.plugged && s.level >= c.chargeAlert && !chargeAlerted) {
+            chargeAlerted = true
+            notify(1, "Battery at ${s.level}%", "You asked to know at ${c.chargeAlert}%. Unplug now to go easy on the battery.", true)
+        }
+        if (c.tempAlert > 0 && s.temp / 10 >= c.tempAlert && s.t - tempAlertedAt > 30 * 60_000) {
+            tempAlertedAt = s.t
+            notify(2, "Battery is hot: %.1f °C".format(s.temp / 10.0), "Over your ${c.tempAlert} °C alert. Unplugging or closing heavy apps helps it cool down.", true)
+        }
+        if (s.screen) drainAlerted = false
+        if (c.drainAlert > 0 && !s.screen && !s.plugged && !drainAlerted) {
+            // Drain over the last 30+ minutes with the screen off.
+            val h = history()
+            val from = h.lastOrNull { !it.screen && !it.plugged && s.real - it.real >= 30 * 60_000 } ?: return
+            val stillOff = h.filter { it.real >= from.real }.all { !it.screen && !it.plugged }
+            if (!stillOff) return
+            val used = if (from.charge > 0 && s.charge > 0) (from.charge - s.charge) * 100.0 / fullMah() else (from.level - s.level).toDouble()
+            val perH = used / ((s.real - from.real) / 3_600_000.0)
+            if (perH * 10 >= c.drainAlert) {
+                drainAlerted = true
+                notify(3, "Battery draining with the screen off", "%.1f%%/h for the last %d min. Open PlusKey → Battery → Wake-up spy to see which app is keeping it awake."
+                    .format(perH, (s.real - from.real) / 60_000), false)
+            }
+        }
+    }
+
+    private fun notify(id: Int, title: String, text: String, sound: Boolean) {
+        val nm = app.getSystemService(NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return
+        val ch = if (sound) "battery_alerts" else "battery_info"
+        nm.createNotificationChannel(NotificationChannel(ch, if (sound) "Battery alerts" else "Battery reports",
+            if (sound) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT))
+        val open = app.packageManager.getLaunchIntentForPackage(app.packageName)
+        val n = android.app.Notification.Builder(app, ch).setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle(title).setContentText(text).setStyle(android.app.Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .apply { open?.let { setContentIntent(android.app.PendingIntent.getActivity(app, 7300 + id, it, android.app.PendingIntent.FLAG_IMMUTABLE)) } }
+            .build()
+        runCatching { nm.notify(7300 + id, n) }
+    }
+
+    /* ---------- storage ---------- */
+
+    private val file get() = File(app.filesDir, "battery_log.csv")
+    private val sessionFile get() = File(app.filesDir, "battery_session.json")
+
+    private fun load() {
+        runCatching {
+            file.takeIf { it.exists() }?.forEachLine { l ->
+                val p = l.split(',')
+                if (p.size >= 10) samples += Sample(p[0].toLong(), p[1].toInt(), p[2].toInt(), p[3].toInt(), p[4].toInt(),
+                    p[5].toInt(), p[6] == "1", p[7] == "1", p[8].toLong(), p[9].toLong())
+            }
+        }
+        // Readings from before a reboot have a different clock base; keep them for charts but not for sums.
+        val now = SystemClock.elapsedRealtime()
+        if (samples.lastOrNull()?.let { it.real > now } == true) {
+            val shift = samples.last().real - now + 1
+            for (k in samples.indices) samples[k] = samples[k].copy(real = samples[k].real - shift, up = samples[k].up - shift)
+        }
+        runCatching {
+            val (a, b) = json.decodeFromString<Pair<Session, Session?>>(sessionFile.readText())
+            session.value = a; lastSession.value = b
+        }
+    }
+
+    @Synchronized
+    private fun save() {
+        unsaved = 0
+        runCatching {
+            file.writeText(samples.joinToString("\n") {
+                "${it.t},${it.level},${it.mA},${it.mV},${it.temp},${it.charge},${if (it.plugged) 1 else 0},${if (it.screen) 1 else 0},${it.real},${it.up}"
+            })
+            sessionFile.writeText(json.encodeToString(session.value to lastSession.value))
+        }
+    }
+}

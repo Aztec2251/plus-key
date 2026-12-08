@@ -135,7 +135,7 @@ private fun Screen(tick: Int) {
             page = p
         }
     }
-    LaunchedEffect(page) { scroll.scrollTo(0) }
+    LaunchedEffect(page, ScrollTop.n) { scroll.scrollTo(0) }
     BackHandler(menu) { menu = false }
     BackHandler(!menu && !page.main) { page = lastMain }
     val keyboard = WindowInsets.isImeVisible
@@ -175,13 +175,7 @@ private fun Screen(tick: Int) {
                     MusicCard()
                     LockMediaCard()
                 }
-                Page.BATTERY -> {
-                    AlarmChargeCard()
-                    BypassChargeCard()
-                    IdleSaverCard()
-                    WakeSpyCard()
-                    AppBatteryScreen()
-                }
+                Page.BATTERY -> BatteryDashboard()
                 Page.BACKUP -> BackupCard()
                 Page.REFRESH -> RefreshScreen()
                 Page.TOOLS -> {
@@ -868,3 +862,6 @@ private fun ButtonTesterCard() {
         Text(if (log.isEmpty()) "Nothing received yet" else log.joinToString("\n"), style = mono)
     }
 }
+
+/** Bump to scroll the current page back to the top (e.g. when a page opens a detail view). */
+object ScrollTop { var n by androidx.compose.runtime.mutableIntStateOf(0) }

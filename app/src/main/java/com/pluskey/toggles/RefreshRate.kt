@@ -136,11 +136,13 @@ object RefreshRate {
     fun target(pkg: String, system: Boolean): Int {
         if (GamingMode.on && Store.current.gaming.maxRefresh) return Store.current.refresh.high
         val r = Store.current.refresh
-        if (!r.enabled) return 0
-        return when {
+        val cap = EcoMode.cap()
+        val want = if (!r.enabled) 0 else when {
             system && r.systemOn -> r.systemRate
             else -> r.apps[pkg] ?: r.others
         }
+        // Eco mode's cap: lowers any rate above it, and caps "Auto" too.
+        return if (cap > 0 && (want == 0 || want > cap)) cap else want
     }
 
     private var cur: Pair<String, Boolean>? = null

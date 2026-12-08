@@ -30,6 +30,7 @@ class App : Application() {
             override fun onReceive(c: android.content.Context, i: android.content.Intent) {
                 val on = i.action == android.content.Intent.ACTION_SCREEN_ON
                 com.pluskey.toggles.IdleSaver.onScreen(this@App, on)
+                com.pluskey.toggles.EcoMode.onScreen(this@App, on)
                 if (on) com.pluskey.flow.FlowEngine.scope.launch { Toggles.refreshUnwatched() }
             }
         }, android.content.IntentFilter().apply {
@@ -39,6 +40,7 @@ class App : Application() {
         com.pluskey.toggles.StatusIcon.refreshAll(this)
         com.pluskey.toggles.Watchdog.init(this)
         com.pluskey.toggles.RefreshRate.init(this)
+        com.pluskey.battery.BatteryTracker.init(this)
         // Keep the home screen widget in step with toggle states and its chosen buttons.
         com.pluskey.flow.FlowEngine.scope.launch {
             kotlinx.coroutines.flow.combine(Toggles.on, Toggles.value,
