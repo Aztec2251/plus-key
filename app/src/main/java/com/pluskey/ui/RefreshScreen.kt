@@ -56,9 +56,15 @@ private fun hz(v: Int, zero: String) = if (v == 0) zero else "$v Hz"
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun RateChips(value: Int, zero: String?, onPick: (Int) -> Unit) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (zero != null) FilterChip(value == 0, { onPick(0) }, { Text(zero) })
-        RefreshRate.RATES.forEach { v -> FilterChip(value == v, { onPick(v) }, { Text("$v") }) }
+    // One even row, so the choices line up the same in every section.
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        val all = (if (zero != null) listOf(0) else emptyList()) + RefreshRate.RATES
+        all.forEach { v ->
+            FilterChip(value == v, { onPick(v) }, {
+                Text(if (v == 0) zero!! else "$v", Modifier.fillMaxWidth(),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
+            }, Modifier.weight(1f))
+        }
     }
 }
 
@@ -108,13 +114,14 @@ fun RefreshScreen() {
 
     IconSection(R.drawable.ic_t_speed, "Rates (Hz)") {
         Text("Apps you haven't set", style = MaterialTheme.typography.labelLarge)
-        RateChips(r.others, "Phone decides") { v -> saveRefresh { it.copy(others = v) } }
+        Hint("Auto lets the phone decide.")
+        RateChips(r.others, "Auto") { v -> saveRefresh { it.copy(others = v) } }
         Spacer(Modifier.size(4.dp))
         SwitchRow("Own rate for the home screen and notification shade", r.systemOn) { v -> saveRefresh { it.copy(systemOn = v) } }
         if (r.systemOn) RateChips(r.systemRate, null) { v -> saveRefresh { it.copy(systemRate = v) } }
         Spacer(Modifier.size(4.dp))
         Text("Lock screen", style = MaterialTheme.typography.labelLarge)
-        RateChips(r.lockRate, "Phone decides") { v -> saveRefresh { it.copy(lockRate = v) } }
+        RateChips(r.lockRate, "Auto") { v -> saveRefresh { it.copy(lockRate = v) } }
         if (standard && r.lockRate == 0) Hint("On Standard the lock screen drops to 60 Hz unless you pick a rate here.")
     }
 

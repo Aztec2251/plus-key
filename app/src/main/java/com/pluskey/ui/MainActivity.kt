@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // The accessibility service skips PlusKey's own windows, so give PlusKey its rate here.
+        com.pluskey.toggles.RefreshRate.onWindow(packageName, false)
         ShizukuBridge.refresh()
         Setup.enableAccessibilityDirect(this) // silently re-enable if we hold the permission
         resumeTick.intValue++

@@ -136,6 +136,7 @@ object RefreshRate {
     }
 
     private var cur: Pair<String, Boolean>? = null
+    private val HOLD_APPS = setOf("com.oplus.camera", "com.oneplus.camera", "com.android.camera", "com.android.camera2")
     private var shadeOpen = false
     private var launchers = emptySet<String>()
 
@@ -150,7 +151,8 @@ object RefreshRate {
         // The app's own windows stay on screen under the shade and its rate wins there, so while the shade
         // is down the app is voted at the shade's rate too, and put back when it goes up.
         val want = if (shadeRate) r.systemRate else target(pkg, system)
-        if (shade != shadeOpen) { shadeOpen = shade; syncHold() }
+        shadeOpen = shade
+        syncHold()
         vote(pkg, want)
         if (shadeRate) vote(SYSTEMUI, r.systemRate)
     }
@@ -183,7 +185,6 @@ object RefreshRate {
                     .map { it.activityInfo.packageName }.toSet()
             }.getOrDefault(emptySet()) + Store.current.refresh.apps.keys + launchers + voted
             for (p in pkgs) {
-                if (p == c.packageName) continue
                 val want = target(p, p in launchers)
                 if (want == 0 && p !in voted) continue
                 if (!send(p, rateId(want))) { if (route.value == Route.NONE) return@execute else continue }
@@ -242,6 +243,9 @@ object RefreshRate {
             !r.enabled -> 0
             locked && r.lockRate > 0 -> r.lockRate
             shadeOpen && r.systemOn && !locked -> r.systemRate
+            // Apps that ask the screen for their own rate (the camera) ignore the per-app vote, so they get the
+            // screen-wide one while they're in front.
+            !locked && cur?.first in HOLD_APPS -> cur?.let { target(it.first, it.second) } ?: 0
             else -> 0
         }
         if (want == heldRate) return
