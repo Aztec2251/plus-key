@@ -53,6 +53,7 @@ fun WatchScreen() {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ scope.launch { PhoneWatch.refresh(); note = "Up to date" } }) { Text("Refresh") }
+            OutlinedButton({ scope.launch { note = PhoneWatch.testLink() } }) { Text("Test the link") }
         }
         var help by remember { mutableStateOf(false) }
         TextButton({ help = !help }) { Text(if (help) "Hide setup steps" else "How to set up the watch") }
@@ -76,6 +77,7 @@ fun WatchScreen() {
     IconSection(R.drawable.ic_t_keyboard, "Buttons") {
         if (cfg.keys.isEmpty()) Hint("No buttons yet. Learn one: PlusKey opens a screen on the watch, then you press the button there.")
         cfg.keys.forEach { k -> WatchKeyRules(k.id) }
+        if (cfg.keys.isNotEmpty()) Hint("Tap a press to change what it does.")
         Button({
             scope.launch { note = if (PhoneWatch.learn()) "Press the button on your watch now" else "Watch isn't connected" }
         }, Modifier.fillMaxWidth()) { Text("Learn a button on the watch") }
@@ -107,6 +109,49 @@ fun WatchScreen() {
     }
 }
 
+/** Icon for a watch action. */
+private fun watchIcon(t: WatchActionType): Int = when (t) {
+    WatchActionType.NONE -> R.drawable.ic_t_power_x
+    WatchActionType.BACK, WatchActionType.HOME, WatchActionType.RECENTS -> R.drawable.ic_t_home
+    WatchActionType.NOTIFICATIONS -> R.drawable.ic_t_bell
+    WatchActionType.QUICK_SETTINGS -> R.drawable.ic_t_settings
+    WatchActionType.SCREENSHOT -> R.drawable.ic_t_image
+    WatchActionType.PLAY_PAUSE, WatchActionType.NEXT, WatchActionType.PREVIOUS,
+    WatchActionType.PHONE_PLAY_PAUSE, WatchActionType.PHONE_NEXT, WatchActionType.PHONE_PREVIOUS -> R.drawable.ic_t_music
+    WatchActionType.VOLUME_UP, WatchActionType.VOLUME_DOWN -> R.drawable.ic_t_volume
+    WatchActionType.OPEN_APP -> R.drawable.ic_t_watch
+    WatchActionType.TIMER, WatchActionType.STOPWATCH -> R.drawable.ic_t_timer
+    WatchActionType.ASSISTANT -> R.drawable.ic_t_mic
+    WatchActionType.FLASHLIGHT -> R.drawable.ic_t_sun
+    WatchActionType.DND -> R.drawable.ic_t_dnd
+    WatchActionType.QUICK_MENU -> R.drawable.ic_t_star
+    WatchActionType.PHONE_TOGGLE -> R.drawable.ic_t_power
+    WatchActionType.PHONE_FLOW -> R.drawable.ic_t_flow
+    WatchActionType.PHONE_FLASHLIGHT -> R.drawable.ic_t_flashlight
+    WatchActionType.FIND_PHONE -> R.drawable.ic_t_phone
+    WatchActionType.PHONE_ACTION -> R.drawable.ic_t_phone
+}
+
+/** Where an action runs, shown under its name in the picker. */
+private fun watchHint(t: WatchActionType): String = when (t) {
+    WatchActionType.HOME -> "Go to the watch face"
+    WatchActionType.OPEN_APP -> "An app on the watch"
+    WatchActionType.FLASHLIGHT -> "Turns the watch screen into a white light"
+    WatchActionType.QUICK_MENU -> "PlusKey's quick menu on the watch"
+    WatchActionType.PHONE_TOGGLE -> "Flip one of your phone toggles"
+    WatchActionType.PHONE_FLOW -> "Run one of your flows on the phone"
+    WatchActionType.FIND_PHONE -> "Rings the phone loudly, even on silent"
+    WatchActionType.PHONE_ACTION -> "Anything the Plus Key can do"
+    else -> ""
+}
+
+/** The press pattern as dots and dashes in a small pill. */
+@Composable
+private fun PressPill(code: String) = Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+    Text(WatchCodes.show(code), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
+}
+
 /** One watch button: each press and pattern, with what it does. */
 @Composable
 private fun WatchKeyRules(keyId: String) {
@@ -116,22 +161,53 @@ private fun WatchKeyRules(keyId: String) {
     var picking by remember { mutableStateOf<String?>(null) }
     var building by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
 
-    HorizontalDivider()
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(k.label, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        TextButton({ renaming = true }) { Text("Rename") }
-        TextButton({ editWatch(scope) { c -> c.copy(keys = c.keys - k, bindings = c.bindings.filterNot { it.keyId == keyId }) } }) { Text("Remove") }
-    }
-    val patterns = cfg.bindings.filter { it.keyId == keyId && WatchCodes.standard.none { s -> s.first == it.code } }.map { it.code }
-    (WatchCodes.standard.map { it.first } + patterns).forEach { code ->
-        val b = cfg.binding(keyId, code)
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(WatchCodes.label(code), Modifier.width(130.dp), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton({ picking = code }, Modifier.weight(1f)) { Text(b?.action?.title() ?: "Nothing", maxLines = 1) }
+    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(k.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    val n = cfg.bindings.count { it.keyId == keyId }
+                    Hint(if (n == 0) "Nothing set yet" else "$n ${if (n == 1) "press" else "presses"} set")
+                }
+                Box {
+                    IconButton({ menu = true }) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_dots), "More") }
+                    DropdownMenu(menu, { menu = false }) {
+                        DropdownMenuItem({ Text("Add a pattern") }, { menu = false; building = true })
+                        DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
+                        DropdownMenuItem({ Text("Remove this button") }, {
+                            menu = false
+                            editWatch(scope) { c -> c.copy(keys = c.keys - k, bindings = c.bindings.filterNot { it.keyId == keyId }) }
+                        })
+                    }
+                }
+            }
+            val patterns = cfg.bindings.filter { it.keyId == keyId && WatchCodes.standard.none { s -> s.first == it.code } }.map { it.code }
+            (WatchCodes.standard.map { it.first } + patterns).forEach { code ->
+                val b = cfg.binding(keyId, code)
+                val set = b != null && b.action.type != WatchActionType.NONE
+                Row(
+                    Modifier.fillMaxWidth().clickable { picking = code }.padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(WatchCodes.standard.firstOrNull { it.first == code }?.second ?: "Pattern",
+                                style = MaterialTheme.typography.bodyLarge)
+                            PressPill(code)
+                        }
+                        Text(if (set) b!!.action.title() else "Not set",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (set) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    }
+                    if (set) Icon(androidx.compose.ui.res.painterResource(watchIcon(b!!.action.type)), null,
+                        Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+            }
         }
     }
-    TextButton({ building = true }) { Text("Add a pattern") }
 
     picking?.let { code ->
         WatchActionPicker(true, onDismiss = { picking = null }) { a ->
@@ -169,19 +245,39 @@ private fun WatchActionPicker(clear: Boolean, onDismiss: () -> Unit, onPick: (Wa
     val apps by PhoneWatch.apps.collectAsState()
     var stage by remember { mutableStateOf<WatchActionType?>(null) }
     var phoneAction by remember { mutableStateOf(Action()) }
+    val groups = listOf(
+        "On the watch" to listOf(WatchActionType.HOME, WatchActionType.BACK, WatchActionType.RECENTS, WatchActionType.NOTIFICATIONS,
+            WatchActionType.QUICK_SETTINGS, WatchActionType.OPEN_APP, WatchActionType.QUICK_MENU, WatchActionType.FLASHLIGHT,
+            WatchActionType.DND, WatchActionType.TIMER, WatchActionType.STOPWATCH, WatchActionType.ASSISTANT, WatchActionType.SCREENSHOT),
+        "Music" to listOf(WatchActionType.PLAY_PAUSE, WatchActionType.NEXT, WatchActionType.PREVIOUS,
+            WatchActionType.VOLUME_UP, WatchActionType.VOLUME_DOWN),
+        "On the phone" to listOf(WatchActionType.PHONE_FLASHLIGHT, WatchActionType.FIND_PHONE, WatchActionType.PHONE_PLAY_PAUSE,
+            WatchActionType.PHONE_NEXT, WatchActionType.PHONE_PREVIOUS, WatchActionType.PHONE_TOGGLE, WatchActionType.PHONE_FLOW,
+            WatchActionType.PHONE_ACTION),
+    )
+    val labels = mapOf(
+        WatchActionType.HOME to "Watch face", WatchActionType.PLAY_PAUSE to "Play / pause", WatchActionType.FLASHLIGHT to "Screen light",
+        WatchActionType.PHONE_FLASHLIGHT to "Flashlight", WatchActionType.PHONE_PLAY_PAUSE to "Play / pause",
+        WatchActionType.PHONE_NEXT to "Next track", WatchActionType.PHONE_PREVIOUS to "Previous track",
+        WatchActionType.PHONE_TOGGLE to "A toggle", WatchActionType.PHONE_FLOW to "A flow", WatchActionType.PHONE_ACTION to "Any Plus Key action",
+        WatchActionType.TIMER to "Start a timer", WatchActionType.OPEN_APP to "Open an app",
+    )
 
     AlertDialog(onDismiss,
-        title = { Text(stage?.label ?: "What should it do?") },
+        title = { Text(stage?.let { labels[it] ?: it.label } ?: "What should it do?") },
         text = {
-            LazyColumn(Modifier.heightIn(max = 460.dp)) {
+            LazyColumn(Modifier.heightIn(max = 480.dp)) {
                 when (stage) {
                     null -> {
-                        if (clear) item { PickRow("Nothing") { onPick(null) } }
-                        WatchActionType.entries.filter { it != WatchActionType.NONE }.groupBy { it.group }.forEach { (g, types) ->
-                            item { Text(g, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)) }
+                        if (clear) item { PickRow("Nothing", "Clear this press", R.drawable.ic_t_power_x) { onPick(null) } }
+                        groups.forEach { (g, types) ->
+                            item {
+                                Text(g, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 14.dp, bottom = 2.dp))
+                            }
                             items(types) { t ->
-                                PickRow(t.label) {
+                                PickRow(labels[t] ?: t.label, watchHint(t), watchIcon(t), more = t in setOf(WatchActionType.OPEN_APP,
+                                    WatchActionType.TIMER, WatchActionType.PHONE_TOGGLE, WatchActionType.PHONE_FLOW, WatchActionType.PHONE_ACTION)) {
                                     when (t) {
                                         WatchActionType.OPEN_APP, WatchActionType.TIMER, WatchActionType.PHONE_TOGGLE,
                                         WatchActionType.PHONE_FLOW, WatchActionType.PHONE_ACTION -> stage = t
@@ -226,8 +322,18 @@ private fun WatchActionPicker(clear: Boolean, onDismiss: () -> Unit, onPick: (Wa
 }
 
 @Composable
-private fun PickRow(t: String, onClick: () -> Unit) =
-    Text(t, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
+private fun PickRow(t: String, sub: String = "", icon: Int = 0, more: Boolean = false, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (icon != 0) {
+            Icon(androidx.compose.ui.res.painterResource(icon), null, Modifier.size(22.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(14.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(t, style = MaterialTheme.typography.bodyLarge)
+            if (sub.isNotEmpty()) Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (more) Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 
 /** Watch app version and the "Update watch" button. */
 @Composable

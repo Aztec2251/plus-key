@@ -61,13 +61,22 @@ object PhoneWatch {
         // Listen while PlusKey is running too, not only through the manifest service: OnePlus phones can
         // refuse to start an app in the background for the watch, and then requests got lost.
         runCatching {
-            com.google.android.gms.wearable.Wearable.getMessageClient(app).addListener { e -> onMessage(app, e.path, e.data) }
+            com.google.android.gms.wearable.Wearable.getMessageClient(app).addListener { e -> onMessage(app, e.path, e.data, "message") }
             com.google.android.gms.wearable.Wearable.getDataClient(app).addListener { b ->
                 b.forEach { ev ->
                     if (ev.type == DataEvent.TYPE_CHANGED && ev.dataItem.uri.path == WatchPaths.REQUEST)
-                        WatchLink.jsonOf(ev.dataItem)?.let { onMessage(app, WatchPaths.RUN, it.toByteArray()) }
+                        WatchLink.jsonOf(ev.dataItem)?.let { onMessage(app, WatchPaths.RUN, it.toByteArray(), "data") }
                 }
                 b.release()
+            }
+        }
+        // Third route, which nothing can block: read the watch's synced request straight from Play services' store.
+        FlowEngine.scope.launch(Dispatchers.IO) {
+            val power = app.getSystemService(android.os.PowerManager::class.java)
+            while (true) {
+                kotlinx.coroutines.delay(if (power.isInteractive) 1500 else 3000)
+                if (connected.value.isEmpty()) continue
+                WatchLink.getAll(app, WatchPaths.REQUEST).forEach { onMessage(app, WatchPaths.RUN, it.toByteArray(), "check") }
             }
         }
         FlowEngine.scope.launch {
@@ -149,23 +158,44 @@ object PhoneWatch {
     /** Last few requests from the watch, newest first, for the Watch page. */
     val log = MutableStateFlow<List<String>>(emptyList())
 
-    fun onMessage(ctx: Context, path: String, data: ByteArray) {
+    fun onMessage(ctx: Context, path: String, data: ByteArray, via: String) {
         if (path == WatchPaths.INSTALL_STATUS) { updateNote.value = String(data); return }
         if (path != WatchPaths.RUN) return
         val req = runCatching { WatchJson.decodeFromString(PhoneRequest.serializer(), String(data)) }.getOrNull() ?: return
         if (!firstTime(req.id)) return
         if (System.currentTimeMillis() - req.at > 60_000) return // stale (a synced copy that arrived late)
-        FlowEngine.scope.launch {
+        if (req.type == WatchActionType.NONE) {
+            // "Test the link" from the watch.
+            note(ctx, req, "Link test", "got it by $via", false)
+            return
+        }
+        FlowEngine.scope.launch(Dispatchers.Main) {
             val res = runCatching { handle(ctx, req) }
             val text = res.getOrElse { "Failed: ${it.message}" }
             val failed = res.isFailure || text?.startsWith("Turn on") == true || text?.contains("failed") == true ||
                 text?.startsWith("No ") == true || text?.contains("gone") == true
-            val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-            log.value = (listOf("$time  ${req.type.label}" + (text?.let { " → $it" } ?: " → done")) + log.value).take(8)
-            val reply = WatchJson.encodeToString(com.pluskey.watch.PhoneReply.serializer(), com.pluskey.watch.PhoneReply(req.id, text ?: "", failed))
+            note(ctx, req, req.type.label + " (by $via)", text, failed)
+        }
+    }
+
+    private fun note(ctx: Context, req: PhoneRequest, what: String, text: String?, failed: Boolean) {
+        val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
+        log.value = (listOf("$time  $what" + (text?.let { " → $it" } ?: " → done")) + log.value).take(8)
+        val reply = WatchJson.encodeToString(com.pluskey.watch.PhoneReply.serializer(),
+            com.pluskey.watch.PhoneReply(req.id, if (req.type == WatchActionType.NONE) "Phone $text" else text ?: "", failed))
+        FlowEngine.scope.launch(Dispatchers.IO) {
             launch { WatchLink.put(ctx, WatchPaths.REPLY, reply) }
             WatchLink.send(ctx, WatchPaths.RESULT, reply)
         }
+    }
+
+    /** Phone → watch test: the watch answers with a link test of its own, so both directions show here. */
+    suspend fun testLink(): String {
+        val nodes = WatchLink.connected(app)
+        if (nodes.isEmpty()) return "No watch connected. Check that the watch is paired and nearby."
+        val n = WatchLink.send(app, WatchPaths.PING)
+        return if (n == 0) "Couldn't reach the watch (${nodes.joinToString()})."
+        else "Asked the watch to answer. Its answer shows under \"Requests from the watch\" in a few seconds."
     }
 
     /** Asks the watch to open its "press a button" screen. */
@@ -188,9 +218,10 @@ object PhoneWatch {
             WatchActionType.PHONE_PLAY_PAUSE -> media(ctx, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             WatchActionType.PHONE_NEXT -> media(ctx, KeyEvent.KEYCODE_MEDIA_NEXT)
             WatchActionType.PHONE_PREVIOUS -> media(ctx, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-            WatchActionType.PHONE_FLASHLIGHT -> PhoneTorch.toggle(ctx)
+            WatchActionType.PHONE_FLASHLIGHT -> withContext(Dispatchers.IO) { PhoneTorch.toggle(ctx) }
             WatchActionType.PHONE_ACTION -> runCatching { WatchJson.decodeFromString(Action.serializer(), r.arg) }.getOrNull()
-                ?.let { action(it) } ?: "That action couldn't be read"
+                ?.let { if (it.type == ActionType.FLASHLIGHT) withContext(Dispatchers.IO) { PhoneTorch.toggle(ctx) } else action(it) }
+                ?: "That action couldn't be read"
             WatchActionType.FIND_PHONE -> Finder.toggle(ctx)
             else -> null
         }
@@ -246,7 +277,7 @@ class FinderStopReceiver : BroadcastReceiver() {
 
 /** Messages and synced data from the watch. */
 class PhoneWearService : WearableListenerService() {
-    override fun onMessageReceived(e: MessageEvent) = PhoneWatch.onMessage(applicationContext, e.path, e.data)
+    override fun onMessageReceived(e: MessageEvent) = PhoneWatch.onMessage(applicationContext, e.path, e.data, "message")
 
     override fun onDataChanged(events: DataEventBuffer) {
         events.forEach { ev ->
@@ -256,7 +287,7 @@ class PhoneWearService : WearableListenerService() {
                 WatchPaths.CONFIG -> runCatching { PhoneWatch.store.adopt(WatchJson.decodeFromString(WatchConfig.serializer(), json)) }
                 WatchPaths.WATCH_APPS -> PhoneWatch.takeApps(json)
                 WatchPaths.VERSION -> PhoneWatch.takeVersion(json)
-                WatchPaths.REQUEST -> PhoneWatch.onMessage(applicationContext, WatchPaths.RUN, json.toByteArray())
+                WatchPaths.REQUEST -> PhoneWatch.onMessage(applicationContext, WatchPaths.RUN, json.toByteArray(), "data")
             }
         }
     }

@@ -275,6 +275,7 @@ private fun App() {
                 item { Nav("Find my phone", primary = true) { run(WatchActionType.FIND_PHONE) } }
                 item { Nav("Play / pause") { run(WatchActionType.PHONE_PLAY_PAUSE) } }
                 item { Nav("Flashlight") { run(WatchActionType.PHONE_FLASHLIGHT) } }
+                item { Nav("Test the link") { run(WatchActionType.NONE) } }
                 if (phone.toggles.isNotEmpty()) item { ListHeader { Text("Toggles") } }
                 items(phone.toggles) { (id, title) -> Nav(title) { run(WatchActionType.PHONE_TOGGLE, id) } }
                 if (phone.flows.isNotEmpty()) item { ListHeader { Text("Flows") } }

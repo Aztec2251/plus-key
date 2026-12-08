@@ -25,6 +25,8 @@ object WatchPaths {
     const val REQUEST = "/pluskey/request"
     /** Phone → watch [PhoneReply] as a synced data item. */
     const val REPLY = "/pluskey/reply"
+    /** Phone → watch: "send me a link test". */
+    const val PING = "/pluskey/ping"
     /** Channel phone → watch carrying a new watch APK. */
     const val APK = "/pluskey/apk"
     /** Watch → phone: how an update went (plain text). */
