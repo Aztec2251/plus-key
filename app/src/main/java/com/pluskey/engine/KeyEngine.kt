@@ -23,6 +23,8 @@ class KeyEngine(private val host: Host) {
         fun perform(binding: Binding)
         /** A consumed key produced a gesture with no rule here: do what the key normally does. */
         fun passthrough(key: KeyConfig, gesture: Gesture)
+        /** The Plus Key went down (with something mapped to it) or up: light the edge. */
+        fun plusLight(down: Boolean) {}
     }
 
     private class PressState {
@@ -75,6 +77,8 @@ class KeyEngine(private val host: Host) {
         if (down) {
             if (s.pressed) return // auto-repeat or duplicate
             s.pressed = true
+            if (key.id == Store.current.plusKeyId && (consumed || rulesFor(key).isNotEmpty() || flowGestures(key).isNotEmpty()))
+                host.plusLight(true)
             s.longFired = false
             s.consumed = consumed
             s.finishTask?.let(handler::removeCallbacks)
@@ -93,6 +97,7 @@ class KeyEngine(private val host: Host) {
         } else {
             if (!s.pressed) return
             s.pressed = false
+            if (key.id == Store.current.plusKeyId) host.plusLight(false)
             s.longTask?.let(handler::removeCallbacks)
             if (s.longFired) {
                 s.longFired = false

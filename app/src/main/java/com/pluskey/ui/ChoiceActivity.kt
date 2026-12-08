@@ -73,8 +73,7 @@ class ChoiceActivity : ComponentActivity() {
     companion object {
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<Int?>>()
         private val ids = AtomicInteger()
-        /** Where the Plus Key sits on the OnePlus 15: left edge, about a fifth of the way down. */
-        private const val KEY_Y = 0.2f
+        private const val KEY_Y = com.pluskey.service.KeyGlow.KEY_Y
 
         suspend fun ask(ctx: Context, title: String, options: List<String>, timeoutMs: Long = 60_000): Int? =
             askRich(ctx, title, options.map { Option(it) }, grid = false, timeoutMs = timeoutMs)
@@ -107,7 +106,7 @@ class ChoiceActivity : ComponentActivity() {
         if (isFinishing) return
         if (visible.value && !isChangingConfigurations && hasWindowFocus()) {
             visible.value = false // fade only the panel; finish once it has gone
-            window.decorView.postDelayed({ closeNow() }, 190)
+            window.decorView.postDelayed({ closeNow() }, 250)
         } else closeNow()
     }
 
@@ -169,14 +168,16 @@ class ChoiceActivity : ComponentActivity() {
                 val pop = remember { androidx.compose.animation.core.Animatable(0f) }
                 val popY = remember { androidx.compose.animation.core.Animatable(0f) }
                 LaunchedEffect(shown) {
+                    // Like the ColorOS sidebar: a tall thin pill at the edge first (height leads), which then
+                    // widens into the panel and settles with one small, soft overshoot.
                     if (shown) {
-                        // Width and height settle on different, bouncy springs: the panel stretches past
-                        // its size, squashes back and wobbles into place, like the ColorOS shade.
-                        launch { popY.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.42f, stiffness = 300f)) }
-                        pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.5f, stiffness = 520f))
+                        launch { popY.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.8f, stiffness = 520f)) }
+                        pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.74f, stiffness = 300f))
                     } else {
-                        launch { popY.animateTo(0f, androidx.compose.animation.core.tween(170)) }
-                        pop.animateTo(0f, androidx.compose.animation.core.tween(170))
+                        val out = androidx.compose.animation.core.tween<Float>(200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
+                        launch { popY.animateTo(0f, androidx.compose.animation.core.tween(200, delayMillis = 40,
+                            easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+                        pop.animateTo(0f, out)
                     }
                 }
                 var panelSize by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
@@ -189,13 +190,13 @@ class ChoiceActivity : ComponentActivity() {
                             val vy = popY.value
                             if (fromButton && panelSize.width > 0) {
                                 // Grow out of the Plus Key on the left edge, and shrink back into it.
-                                scaleX = 0.05f + 0.95f * v; scaleY = 0.05f + 0.95f * vy
+                                scaleX = 0.04f + 0.96f * v; scaleY = 0.3f + 0.7f * vy
                                 transformOrigin = TransformOrigin(-panelPos.x / panelSize.width,
                                     (win.height * KEY_Y - panelPos.y) / panelSize.height)
                             } else {
                                 scaleX = 0.9f + 0.1f * v; scaleY = 0.9f + 0.1f * vy
                             }
-                            alpha = (v * 1.8f).coerceIn(0f, 1f)
+                            alpha = (v * 2.2f).coerceIn(0f, 1f)
                         },
                 ) {
                     val shape = RoundedCornerShape(34.dp)

@@ -106,6 +106,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     }
 
     override fun onDestroy() {
+        runCatching { glow.remove() }
         instance = null
         KeyHub.engine = null
         runCatching { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
@@ -152,6 +153,15 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     // ---- KeyEngine.Host / Media.Host ----
 
     override fun foregroundPkg() = foreground
+
+    private val glow by lazy { KeyGlow(this) }
+
+    override fun plusLight(down: Boolean) {
+        // Raw key events arrive on a binder thread; windows must be touched on the main one.
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (down && getSystemService(android.os.PowerManager::class.java).isInteractive) glow.press() else glow.release()
+        }
+    }
 
     override fun screenState(): String = when {
         !getSystemService(android.os.PowerManager::class.java).isInteractive -> "off"
