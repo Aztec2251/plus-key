@@ -2,6 +2,12 @@ package com.pluskey.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,14 +62,21 @@ private fun hz(v: Int, zero: String) = if (v == 0) zero else "$v Hz"
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun RateChips(value: Int, zero: String?, onPick: (Int) -> Unit) {
-    // One even row, so the choices line up the same in every section.
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        val all = (if (zero != null) listOf(0) else emptyList()) + RefreshRate.RATES
-        all.forEach { v ->
-            FilterChip(value == v, { onPick(v) }, {
-                Text(if (v == 0) zero!! else "$v", Modifier.fillMaxWidth(),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
-            }, Modifier.weight(1f))
+    // One even segmented bar, so the choices line up the same in every section and fit at any font size.
+    val all = (if (zero != null) listOf(0) else emptyList()) + RefreshRate.RATES
+    val shape = RoundedCornerShape(12.dp)
+    Row(Modifier.fillMaxWidth().clip(shape)
+        .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), shape)) {
+        all.forEachIndexed { i, v ->
+            val on = value == v
+            if (i > 0) Box(Modifier.width(1.dp).height(44.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)))
+            Box(Modifier.weight(1f).height(44.dp)
+                .background(if (on) MaterialTheme.colorScheme.primary else Color.Transparent)
+                .clickable { onPick(v) }, contentAlignment = Alignment.Center) {
+                Text(if (v == 0) zero!! else "$v", maxLines = 1, softWrap = false,
+                    fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
+            }
         }
     }
 }
@@ -106,9 +119,10 @@ fun RefreshScreen() {
                 "the rates below instead. (The phone says Standard means 60 Hz; the rates here still win.)")
             FilledTonalButton({ RefreshRate.setPhoneStandard(true) { if (it) standard = true } }) { Text("Switch to Standard") }
         } else Row(verticalAlignment = Alignment.CenterVertically) {
-            Hint("Phone's own setting: Standard")
-            Spacer(Modifier.weight(1f))
-            TextButton({ RefreshRate.setPhoneStandard(false) { if (it) standard = false } }) { Text("Back to High") }
+            Text("Phone's own setting: Standard", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            TextButton({ RefreshRate.setPhoneStandard(false) { if (it) standard = false } }) {
+                Text("Use High", maxLines = 1, softWrap = false)
+            }
         }
     }
 
