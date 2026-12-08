@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -595,14 +596,14 @@ private fun PatternRules(key: KeyConfig) {
     }
     OutlinedButton({ adding = true }, Modifier.fillMaxWidth()) { Text("Add a pattern") }
 
-    if (adding) PatternDialog("", taken) { code ->
+    if (adding) PatternDialog("", taken, key) { code ->
         adding = false
         if (code != null) Store.update { c ->
             c.copy(bindings = c.bindings + Binding(keyId = key.id, gesture = Gesture.PATTERN, code = code, action = Action(ActionType.FLASHLIGHT)))
         }
     }
     editing?.let { b ->
-        PatternDialog(b.pressCode, taken - b.pressCode) { code ->
+        PatternDialog(b.pressCode, taken - b.pressCode, key) { code ->
             editing = null
             if (code != null) Store.update { c ->
                 c.copy(bindings = c.bindings.map { if (it.id == b.id) it.copy(gesture = Gesture.PATTERN, code = code) else it })
@@ -613,8 +614,17 @@ private fun PatternRules(key: KeyConfig) {
 
 /** Build a press pattern: tap Short or Long in order. Returns the code ("SLS"), or null if cancelled. */
 @Composable
-fun PatternDialog(initial: String, taken: Set<String>, onDone: (String?) -> Unit) {
+fun PatternDialog(initial: String, taken: Set<String>, key: com.pluskey.model.KeyConfig? = null, onDone: (String?) -> Unit) {
     var code by remember { mutableStateOf(initial) }
+    val ctx = LocalContext.current
+    // Press the key itself to add presses: quick = short, held past its hold time = long.
+    var listening by remember { mutableStateOf(key != null) }
+    DisposableEffect(key, listening) {
+        if (key != null && listening) com.pluskey.engine.PressRecorder.start(ctx, key) { c ->
+            if (code.length < com.pluskey.model.PressCode.MAX) code += c
+        }
+        onDispose { com.pluskey.engine.PressRecorder.stop() }
+    }
     val problem = when {
         code.length < 2 -> "Use at least two presses."
         code in com.pluskey.model.PressCode.standard -> "That's the same as " +
@@ -627,8 +637,14 @@ fun PatternDialog(initial: String, taken: Set<String>, onDone: (String?) -> Unit
         title = { Text("Build a pattern") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Tap the presses in order. A long press is one held past the key's hold time.",
+                Text(if (key != null && listening)
+                        "Press the ${key.label} itself to record it: a quick press is short, holding past ${key.longPressMs} ms is long (you'll feel a tick). Or tap the buttons below."
+                    else "Tap the presses in order. A long press is one held past the key's hold time.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (key != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Record from the ${key.label}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    Switch(listening, { listening = it })
+                }
                 androidx.compose.foundation.layout.Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
                     Text(if (code.isEmpty()) "—" else com.pluskey.model.PressCode.show(code),
                         style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
@@ -771,7 +787,7 @@ private fun RuleDialog(onDismiss: () -> Unit) {
     }, onDismiss = { recording = false })
 
     if (pickingApp) AppPickerDialog("Only in…", everywhereOption = true, onPick = { app = it; pickingApp = false }, onDismiss = { pickingApp = false })
-    if (building) PatternDialog(code ?: "", emptySet()) { c ->
+    if (building) PatternDialog(code ?: "", emptySet(), keyId?.let { Store.current.key(it) }) { c ->
         building = false
         if (c != null) { code = c; gesture = Gesture.PATTERN }
     }

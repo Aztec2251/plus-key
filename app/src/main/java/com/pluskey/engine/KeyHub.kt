@@ -51,6 +51,7 @@ object KeyHub {
             if (value == 1) Recorder.deliver(code, 0, device)
             return
         }
+        if (PressRecorder.handle(code, value == 1)) return
         val e = engine ?: return
         val key = Store.current.keyByScan(code) ?: return
         val screenOn = power?.isInteractive != false
@@ -68,6 +69,7 @@ object KeyHub {
             return true
         }
         if (Recorder.swallowingUp(scan, ev.action)) return true
+        if (PressRecorder.handle(scan, ev.action == KeyEvent.ACTION_DOWN, ev.repeatCount > 0)) return true
         val e = engine ?: return false
         if (ev.repeatCount > 0) return e.isPressConsumed(scan)
         val down = ev.action == KeyEvent.ACTION_DOWN
