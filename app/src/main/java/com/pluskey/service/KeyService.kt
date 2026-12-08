@@ -120,28 +120,32 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
                 val pkg = event.packageName?.toString()
+                // Fast path for the refresh rate: vote for the new app before anything else runs.
+                if (pkg != null && pkg !in ignoredPkgs && !shadeDown) rateFor(pkg, false)
                 pkg?.let(::setForeground)
-                // Fast path for the refresh rate: vote for the new app straight away, before the full check.
-                if (pkg != null && pkg == foreground && !shadeDown) rateFor(pkg, false)
                 windowCheck.removeCallbacks(checkTopWindow)
-                windowCheck.postDelayed(checkTopWindow, if (pkg == com.pluskey.toggles.RefreshRate.SYSTEMUI) 0 else 60)
+                windowCheck.post(checkTopWindow)
             }
             // An app can close without the screen behind it announcing itself (e.g. after a
             // force stop), so re-check which app window is actually on top, once things settle.
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
+                // The shade opening or closing shows up here first, so check right away.
                 windowCheck.removeCallbacks(checkTopWindow)
-                windowCheck.postDelayed(checkTopWindow, 40)
+                windowCheck.postAtFrontOfQueue(checkTopWindow)
             }
         }
     }
 
     private val windowCheck = android.os.Handler(android.os.Looper.getMainLooper())
     private val checkTopWindow = Runnable {
+        // Shade first: it only reads window titles and sizes, which is quick.
+        refreshForTop()
+        val before = foreground
         val top = runCatching {
             windows.firstOrNull { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }?.root?.packageName?.toString()
         }.getOrNull()
         if (top != null) setForeground(top)
-        refreshForTop()
+        if (foreground != before) foreground?.let { rateFor(it, shadeDown) }
     }
 
     /** Per-app refresh rate: the notification shade / lock screen and home screens count as system UI. */

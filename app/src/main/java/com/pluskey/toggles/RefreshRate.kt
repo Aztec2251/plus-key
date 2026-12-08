@@ -46,7 +46,11 @@ object RefreshRate {
     }
 
     val route = MutableStateFlow(Route.UNKNOWN)
-    private val worker = Executors.newSingleThreadExecutor()
+    /** App switches go out on their own high-priority thread so a bulk re-arm never holds them up. */
+    private val worker = Executors.newSingleThreadExecutor { r ->
+        Thread({ android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY); r.run() }, "pk-rate")
+    }
+    private val bulk = Executors.newSingleThreadExecutor { r -> Thread(r, "pk-rate-bulk") }
     private var voteCode = 12
     private var holdCode = 13
     private var resolved = false
@@ -54,19 +58,23 @@ object RefreshRate {
     private var lastPkg: String? = null
     private var lastRate = -1
     private var lastAt = 0L
-    private val voted = HashSet<String>()
+    private val voted: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /* ---------- reaching the service ---------- */
 
-    private fun directBinder(): IBinder? = runCatching {
+    @Volatile private var cachedDirect: IBinder? = null
+    @Volatile private var cachedShizuku: IBinder? = null
+
+    /** The service's binder, looked up once and kept while it's alive (the lookup is the slow part). */
+    private fun directBinder(): IBinder? = cachedDirect?.takeIf { it.isBinderAlive } ?: runCatching {
         Class.forName("android.os.ServiceManager").getMethod("getService", String::class.java)
             .invoke(null, SERVICE) as? IBinder
-    }.getOrNull()
+    }.getOrNull()?.also { cachedDirect = it }
 
-    private fun shizukuBinder(): IBinder? = runCatching {
+    private fun shizukuBinder(): IBinder? = cachedShizuku?.takeIf { rikka.shizuku.Shizuku.pingBinder() } ?: runCatching {
         if (!rikka.shizuku.Shizuku.pingBinder()) return null
         rikka.shizuku.SystemServiceHelper.getSystemService(SERVICE)?.let { rikka.shizuku.ShizukuBinderWrapper(it) }
-    }.getOrNull()
+    }.getOrNull()?.also { cachedShizuku = it }
 
     /** Reads this build's transaction numbers by name when the system lets us; the OnePlus 15's otherwise. */
     private fun resolveCodes() {
@@ -174,7 +182,7 @@ object RefreshRate {
      */
     private fun armAll() {
         val c = app ?: return
-        worker.execute {
+        bulk.execute {
             val pm = c.packageManager
             launchers = runCatching {
                 pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
@@ -183,9 +191,9 @@ object RefreshRate {
             val pkgs = runCatching {
                 pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
                     .map { it.activityInfo.packageName }.toSet()
-            }.getOrDefault(emptySet()) + Store.current.refresh.apps.keys + launchers + voted
+            }.getOrDefault(emptySet()) + Store.current.refresh.apps.keys + launchers + voted + SYSTEMUI
             for (p in pkgs) {
-                val want = target(p, p in launchers)
+                val want = target(p, p in launchers || p == SYSTEMUI)
                 if (want == 0 && p !in voted) continue
                 if (!send(p, rateId(want))) { if (route.value == Route.NONE) return@execute else continue }
                 if (want == 0) voted -= p else voted += p
