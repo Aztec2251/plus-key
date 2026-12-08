@@ -10,6 +10,8 @@ import com.pluskey.watch.WatchConfig
 import com.pluskey.watch.WatchJson
 import com.pluskey.watch.WatchLink
 import com.pluskey.watch.WatchPaths
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 
 /** Messages and synced data from the phone. */
 class WearListener : WearableListenerService() {
@@ -17,6 +19,18 @@ class WearListener : WearableListenerService() {
         when (e.path) {
             WatchPaths.LEARN -> startActivity(Intent(this, LearnActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             WatchPaths.RESULT -> WatchActions.toast(this, String(e.data))
+            WatchPaths.HELLO -> W.scope.launch { SelfUpdate.publishVersion(applicationContext); W.app.publishApps() }
+        }
+    }
+
+    override fun onChannelOpened(channel: com.google.android.gms.wearable.ChannelClient.Channel) {
+        if (channel.path != WatchPaths.APK) return
+        val ctx = applicationContext
+        W.scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val input = com.google.android.gms.wearable.Wearable.getChannelClient(ctx).getInputStream(channel).await()
+                SelfUpdate.install(ctx, input)
+            }.onFailure { SelfUpdate.status(ctx, "Couldn't receive the update: ${it.message}") }
         }
     }
 

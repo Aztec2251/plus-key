@@ -15,9 +15,14 @@ android {
         applicationId = "com.pluskey"
         minSdk = 31
         targetSdk = 36
-        versionCode = 60
-        versionName = "2.60"
+        // One version for the phone and watch apps (gradle.properties), so the phone knows which watch build it carries.
+        versionCode = providers.gradleProperty("pkVersionCode").get().toInt()
+        versionName = providers.gradleProperty("pkVersionName").get()
+        buildConfigField("long", "WATCH_VERSION", providers.gradleProperty("pkVersionCode").get() + "L")
     }
+
+    // The bundled watch app is read as a file, so keep it uncompressed.
+    androidResources { noCompress += "apk" }
 
     buildFeatures {
         compose = true
@@ -60,3 +65,14 @@ dependencies {
     implementation(project(":watchmodel"))
     testImplementation("junit:junit:4.13.2")
 }
+
+// The phone app carries the matching watch app, so it can update the watch over the Wearable link.
+val watchAssets = layout.buildDirectory.dir("generated/watchAssets")
+val copyWatchApk = tasks.register<Copy>("copyWatchApk") {
+    dependsOn(":wear:assembleRelease")
+    from(project(":wear").layout.buildDirectory.file("outputs/apk/release/wear-release.apk"))
+    into(watchAssets)
+    rename { "watch.apk" }
+}
+android.sourceSets["main"].assets.srcDir(watchAssets)
+tasks.named("preBuild") { dependsOn(copyWatchApk) }

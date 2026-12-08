@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
 
@@ -47,6 +48,11 @@ object PhoneWatch {
     private lateinit var app: Context
     val apps = MutableStateFlow<List<WatchApp>>(emptyList())
     val connected = MutableStateFlow<List<String>>(emptyList())
+    val watchVersion = MutableStateFlow<com.pluskey.watch.WatchVersion?>(null)
+    /** Latest word on a watch update, for the Watch page. */
+    val updateNote = MutableStateFlow<String?>(null)
+    /** 0..1 while sending an update, else null. */
+    val sending = MutableStateFlow<Float?>(null)
 
     @OptIn(FlowPreview::class)
     fun init(ctx: Context) {
@@ -67,6 +73,52 @@ object PhoneWatch {
         connected.value = WatchLink.connected(app)
         store.pull()
         WatchLink.getAll(app, WatchPaths.WATCH_APPS).firstOrNull()?.let(::takeApps)
+        WatchLink.getAll(app, WatchPaths.VERSION).firstOrNull()?.let(::takeVersion)
+        WatchLink.send(app, WatchPaths.HELLO)
+    }
+
+    fun takeVersion(json: String) {
+        runCatching { watchVersion.value = WatchJson.decodeFromString(com.pluskey.watch.WatchVersion.serializer(), json) }
+    }
+
+    /** The watch app this phone app carries. */
+    val bundledVersion get() = com.pluskey.BuildConfig.WATCH_VERSION
+    val bundledName get() = com.pluskey.BuildConfig.VERSION_NAME
+
+    /**
+     * Sends the bundled watch app to the watch over the Wearable link; the watch installs it itself.
+     * Returns a message for the user.
+     */
+    suspend fun pushUpdate(): String = withContext(Dispatchers.IO) {
+        val nodes = runCatching {
+            com.google.android.gms.wearable.Wearable.getNodeClient(app).connectedNodes.await()
+        }.getOrDefault(emptyList())
+        val node = nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() ?: return@withContext "No watch connected"
+        val cc = com.google.android.gms.wearable.Wearable.getChannelClient(app)
+        try {
+            sending.value = 0f
+            val total = (runCatching { app.assets.openFd("watch.apk").use { it.length } }.getOrNull()
+                ?: app.assets.open("watch.apk").use { it.available().toLong() }).coerceAtLeast(1)
+            val channel = cc.openChannel(node.id, WatchPaths.APK).await()
+            cc.getOutputStream(channel).await().use { out ->
+                app.assets.open("watch.apk").use { input ->
+                    val buf = ByteArray(64 * 1024)
+                    var sent = 0L
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        out.write(buf, 0, n)
+                        sent += n
+                        sending.value = sent.toFloat() / total
+                    }
+                }
+            }
+            "Sent to ${node.displayName}. It installs by itself; confirm on the watch if it asks."
+        } catch (t: Throwable) {
+            "Couldn't send it: ${t.message}"
+        } finally {
+            sending.value = null
+        }
     }
 
     fun takeApps(json: String) {
@@ -152,6 +204,7 @@ class FinderStopReceiver : BroadcastReceiver() {
 /** Messages and synced data from the watch. */
 class PhoneWearService : WearableListenerService() {
     override fun onMessageReceived(e: MessageEvent) {
+        if (e.path == WatchPaths.INSTALL_STATUS) { PhoneWatch.updateNote.value = String(e.data); return }
         if (e.path != WatchPaths.RUN) return
         val req = runCatching { WatchJson.decodeFromString(PhoneRequest.serializer(), String(e.data)) }.getOrNull() ?: return
         val ctx = applicationContext
@@ -168,6 +221,7 @@ class PhoneWearService : WearableListenerService() {
             when (ev.dataItem.uri.path) {
                 WatchPaths.CONFIG -> runCatching { PhoneWatch.store.adopt(WatchJson.decodeFromString(WatchConfig.serializer(), json)) }
                 WatchPaths.WATCH_APPS -> PhoneWatch.takeApps(json)
+                WatchPaths.VERSION -> PhoneWatch.takeVersion(json)
             }
         }
     }

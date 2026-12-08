@@ -36,6 +36,7 @@ class WearApp : Application() {
                 runCatching { W.phone.value = WatchJson.decodeFromString(PhoneInfo.serializer(), it) }
             }
             publishApps()
+            SelfUpdate.publishVersion(this@WearApp)
         }
     }
 

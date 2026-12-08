@@ -50,15 +50,19 @@ fun WatchScreen() {
         var help by remember { mutableStateOf(false) }
         TextButton({ help = !help }) { Text(if (help) "Hide setup steps" else "How to set up the watch") }
         if (help) Hint(
-            "1. Install PlusKey-Watch.apk on the watch (wireless debugging on the watch, then: adb install PlusKey-Watch.apk).\n" +
+            "1. First time only: install PlusKey-Watch.apk on the watch (wireless debugging on the watch, then: adb install PlusKey-Watch.apk).\n" +
                 "2. Turn on button access: on the watch, Settings → Accessibility → PlusKey. If your watch doesn't list it, run:\n" +
                 "adb shell settings put secure enabled_accessibility_services com.pluskey/com.pluskey.wear.WatchKeyService\n" +
                 "adb shell settings put secure accessibility_enabled 1\n" +
-                "3. Learn a button below (or on the watch: PlusKey → Buttons → Add a button).\n" +
+                "3. Let it install its own updates from the phone:\n" +
+                "adb shell appops set com.pluskey REQUEST_INSTALL_PACKAGES allow\n" +
+                "4. Learn a button below (or on the watch: PlusKey → Buttons → Add a button).\n" +
                 "The watch's main (power) button usually can't be taken over; side buttons and the back button can.",
         )
         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
     }
+
+    WatchUpdateCard()
 
     IconSection(R.drawable.ic_t_keyboard, "Buttons") {
         if (cfg.keys.isEmpty()) Hint("No buttons yet. Learn one: PlusKey opens a screen on the watch, then you press the button there.")
@@ -215,3 +219,39 @@ private fun WatchActionPicker(clear: Boolean, onDismiss: () -> Unit, onPick: (Wa
 @Composable
 private fun PickRow(t: String, onClick: () -> Unit) =
     Text(t, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
+
+/** Watch app version and the "Update watch" button. */
+@Composable
+private fun WatchUpdateCard() {
+    val scope = rememberCoroutineScope()
+    val v by PhoneWatch.watchVersion.collectAsState()
+    val note by PhoneWatch.updateNote.collectAsState()
+    val sending by PhoneWatch.sending.collectAsState()
+    val connected by PhoneWatch.connected.collectAsState()
+    val newer = v == null || v!!.code < PhoneWatch.bundledVersion
+    IconSection(R.drawable.ic_t_download, "Watch app") {
+        Text(
+            when {
+                v == null -> "Not installed on the watch yet (or it hasn't checked in)"
+                newer -> "Update available: ${v!!.name} on the watch, ${PhoneWatch.bundledName} here"
+                else -> "Up to date (${v!!.name})"
+            },
+            style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium,
+            color = if (v != null && newer) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+        sending?.let { LinearProgressIndicator({ it }, Modifier.fillMaxWidth()) }
+        Button({
+            PhoneWatch.updateNote.value = null
+            scope.launch { PhoneWatch.updateNote.value = PhoneWatch.pushUpdate() }
+        }, Modifier.fillMaxWidth(), enabled = sending == null && connected.isNotEmpty() && v != null) {
+            Text(if (v != null && !newer) "Reinstall on the watch" else "Update the watch app")
+        }
+        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary) }
+        if (v != null && !v!!.canInstall) Hint(
+            "The watch hasn't allowed PlusKey to install updates yet. Allow it once with adb (wireless debugging on the watch):\n" +
+                "adb shell appops set com.pluskey REQUEST_INSTALL_PACKAGES allow",
+        )
+        if (v == null) Hint("The first install needs a computer (see setup steps above). After that, updates come from here.")
+        else Hint("This phone app carries the matching watch app, so whenever PlusKey updates, the watch can follow from here.")
+    }
+}

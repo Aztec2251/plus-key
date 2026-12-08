@@ -19,7 +19,18 @@ object WatchPaths {
     const val RUN = "/pluskey/run"
     /** Phone → watch: a short message to show (result of a run). */
     const val RESULT = "/pluskey/result"
+    /** Watch's installed version ([WatchVersion]). */
+    const val VERSION = "/pluskey/watch_version"
+    /** Channel phone → watch carrying a new watch APK. */
+    const val APK = "/pluskey/apk"
+    /** Watch → phone: how an update went (plain text). */
+    const val INSTALL_STATUS = "/pluskey/install_status"
+    /** Phone → watch: send your version and apps again. */
+    const val HELLO = "/pluskey/hello"
 }
+
+@Serializable
+data class WatchVersion(val code: Long, val name: String, val canInstall: Boolean)
 
 /** A watch button PlusKey has learned. Matched by [scanCode] when it has one, else by [keyCode]. */
 @Serializable
