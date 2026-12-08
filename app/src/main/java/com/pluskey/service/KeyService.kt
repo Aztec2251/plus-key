@@ -156,6 +156,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     private val glow by lazy { KeyGlow(this) }
 
+    fun holdLight(on: Boolean) = glow.hold(on)
+
     /** Lights the edge briefly, as a real press would (Look page "Try it"). */
     fun previewLight() {
         plusLight(true)

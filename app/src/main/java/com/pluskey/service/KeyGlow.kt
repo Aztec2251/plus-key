@@ -22,7 +22,15 @@ import kotlin.math.pow
 class KeyGlow(private val ctx: Context) {
     companion object {
         /** How far down the screen the Plus Key is, 0..1. */
-        fun keyY(look: Look = Store.current.look) = look.lightPos.coerceIn(0, 100) / 100f
+        fun keyY(look: Look = Store.current.look) = look.lightPosK.coerceIn(0, 1000) / 1000f
+
+        /** Unsaved settings shown while a slider is being dragged on the Look page. */
+        @Volatile var draft: Look? = null
+        /** The running overlay, so the Look page can show the light on the real edge while adjusting it. */
+        @Volatile var active: KeyGlow? = null
+
+        /** Redraws the light if it is showing (after [draft] changes). */
+        fun refresh() { active?.view?.invalidate() }
 
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         private fun a(c: Int, alpha: Float) = (c and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
@@ -32,33 +40,45 @@ class KeyGlow(private val ctx: Context) {
             if (level <= 0.001f || look.lightIntensity <= 0) return
             val color = (if (look.lightAccent) look.accent else look.lightColor).toInt()
             val cy = h * keyY(look)
-            val grow = 0.85f + 0.15f * level
-            val rx = w * look.lightWidth.coerceIn(5, 150) / 100f * grow
-            val ry = h * look.lightHeight.coerceIn(3, 80) / 100f * grow
+            // The source is a strip along the edge as long as the key, lit evenly along its length;
+            // the light falls off with the distance from that strip, so it reads as the key glowing.
+            val half = h * look.lightKey.coerceIn(5, 400) / 1000f / 2f
+            val reach = w * look.lightReach.coerceIn(3, 150) / 100f * (0.85f + 0.15f * level)
             val peak = look.lightIntensity.coerceIn(0, 100) / 100f * 0.9f * level
-            // Brightness falls off as (1 - t)^p: a higher fade gives a steeper drop away from the key.
+            // Brightness falls off as (1 - d)^p: a higher fade gives a steeper drop away from the key.
             val p = 1f + look.lightFade.coerceIn(0, 100) / 100f * 5f
             val n = 10
             val stops = FloatArray(n) { it / (n - 1f) }
             val colors = IntArray(n) { a(color, peak * (1f - stops[it]).pow(p)) }
-            canvas.save()
-            canvas.scale(1f, ry / rx, 0f, cy)
-            paint.shader = RadialGradient(0f, cy, rx, colors, stops, Shader.TileMode.CLAMP)
-            canvas.drawCircle(0f, cy, rx, paint)
-            canvas.restore()
-            // A thin bright sliver right at the edge, where the key is.
-            val sr = w * 0.08f
-            paint.shader = RadialGradient(0f, cy, sr,
-                intArrayOf(a(0xFFFFFFFF.toInt(), 0.4f * peak), a(color, 0.35f * peak), a(color, 0f)),
-                floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP)
-            canvas.save(); canvas.scale(0.35f, ry / rx * 1.2f, 0f, cy)
-            canvas.drawCircle(0f, cy, sr, paint)
-            canvas.restore()
+            val top = cy - half; val bottom = cy + half
+            // Along the strip: straight out from the edge.
+            paint.shader = android.graphics.LinearGradient(0f, 0f, reach, 0f, colors, stops, Shader.TileMode.CLAMP)
+            canvas.drawRect(0f, top, reach, bottom, paint)
+            // Past each end: rounded, the same falloff measured from the end of the strip.
+            paint.shader = RadialGradient(0f, top, reach, colors, stops, Shader.TileMode.CLAMP)
+            canvas.save(); canvas.clipRect(0f, top - reach, reach, top); canvas.drawCircle(0f, top, reach, paint); canvas.restore()
+            paint.shader = RadialGradient(0f, bottom, reach, colors, stops, Shader.TileMode.CLAMP)
+            canvas.save(); canvas.clipRect(0f, bottom, reach, bottom + reach); canvas.drawCircle(0f, bottom, reach, paint); canvas.restore()
+            // A thin bright line right on the edge, the length of the key.
+            val line = w * 0.012f
+            paint.shader = android.graphics.LinearGradient(0f, 0f, line, 0f,
+                intArrayOf(a(0xFFFFFFFF.toInt(), 0.45f * peak), a(color, 0f)), null, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(-line, top, line, bottom, line, line, paint)
         }
     }
 
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private var view: GlowView? = null
+    private var held = false
+
+    init { active = this }
+
+    /** Keeps the light on (Look page "Show on the edge") until called with false. */
+    fun hold(on: Boolean) {
+        held = on
+        if (on) { val v = view ?: runCatching { add() }.getOrNull() ?: return; v.invalidate(); animateTo(1f, 140) {} }
+        else release()
+    }
     private var anim: ValueAnimator? = null
     private var level = 0f
 
@@ -70,7 +90,7 @@ class KeyGlow(private val ctx: Context) {
     }
 
     fun release() {
-        if (view == null) return
+        if (view == null || held) return
         animateTo(0f, 420) { remove() }
     }
 
@@ -114,6 +134,6 @@ class KeyGlow(private val ctx: Context) {
 
     private class GlowView(ctx: Context) : View(ctx) {
         var level = 0f
-        override fun onDraw(canvas: Canvas) = paint(canvas, width.toFloat(), height.toFloat(), level, Store.current.look)
+        override fun onDraw(canvas: Canvas) = paint(canvas, width.toFloat(), height.toFloat(), level, draft ?: Store.current.look)
     }
 }

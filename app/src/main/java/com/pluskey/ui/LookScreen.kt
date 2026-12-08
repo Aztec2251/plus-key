@@ -1,5 +1,6 @@
 package com.pluskey.ui
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -138,29 +139,7 @@ fun LookScreen() {
 
     IconSection(R.drawable.ic_t_flashlight, "Plus Key light") {
         SwitchRow("Light up the edge when the Plus Key is pressed", look.lightOn) { v -> saveLook { it.copy(lightOn = v) } }
-        if (look.lightOn) {
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                LightPreview(look)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Color", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        FilterChip(look.lightAccent, { saveLook { it.copy(lightAccent = true) } }, { Text("Accent") })
-                        Swatch(look.lightColor, !look.lightAccent, custom = true) {
-                            pick("Light color", look.lightColor) { c -> saveLook { it.copy(lightColor = c, lightAccent = false) } }
-                        }
-                    }
-                    val svc = com.pluskey.service.KeyService.instance
-                    OutlinedButton({ svc?.previewLight() }, enabled = svc != null) { Text("Try it on screen") }
-                }
-            }
-            PercentSlider("Intensity", look.lightIntensity, 0..100, "%") { v -> saveLook { it.copy(lightIntensity = v) } }
-            PercentSlider("Fade (how fast it drops off)", look.lightFade, 0..100, "%") { v -> saveLook { it.copy(lightFade = v) } }
-            PercentSlider("Width (across the screen)", look.lightWidth, 5..150, "%") { v -> saveLook { it.copy(lightWidth = v) } }
-            PercentSlider("Height (up and down)", look.lightHeight, 3..80, "%") { v -> saveLook { it.copy(lightHeight = v) } }
-            PercentSlider("Position (how far down the key is)", look.lightPos, 0..100, "%") { v -> saveLook { it.copy(lightPos = v) } }
-            Text("Position also sets where the quick menu grows out from.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        if (look.lightOn) LightSettings(look) { title, cur, set -> pick(title, cur, set) }
     }
 
     IconSection(R.drawable.ic_more, "Quick menu glass") {
@@ -249,5 +228,78 @@ private fun LightPreview(look: Look) {
             .border(1.dp, androidx.compose.ui.graphics.Color(0x33FFFFFF), androidx.compose.foundation.shape.RoundedCornerShape(18.dp)),
     ) {
         drawIntoCanvas { com.pluskey.service.KeyGlow.paint(it.nativeCanvas, size.width, size.height, 1f, look) }
+    }
+}
+
+/** Plus Key light controls. Dragging any slider shows the change at once, in the preview and,
+ *  with "Show on the edge" on, on the real screen edge next to the key. */
+@Composable
+private fun LightSettings(saved: Look, pick: (String, Long, (Long) -> Unit) -> Unit) {
+    var draft by remember { mutableStateOf<Look?>(null) }
+    val look = draft ?: saved
+    val svc = com.pluskey.service.KeyService.instance
+    var onEdge by remember { mutableStateOf(false) }
+    DisposableEffect(onEdge) {
+        if (onEdge) svc?.holdLight(true)
+        onDispose { if (onEdge) svc?.holdLight(false) }
+    }
+    fun drag(l: Look) { draft = l; com.pluskey.service.KeyGlow.draft = l; com.pluskey.service.KeyGlow.refresh() }
+    fun done(l: Look) {
+        saveLook { l }
+        draft = null; com.pluskey.service.KeyGlow.draft = null; com.pluskey.service.KeyGlow.refresh()
+    }
+    DisposableEffect(Unit) { onDispose { com.pluskey.service.KeyGlow.draft = null } }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+        LightPreview(look)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text("Color", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(look.lightAccent, { saveLook { it.copy(lightAccent = true) } }, { Text("Accent") })
+                Swatch(look.lightColor, !look.lightAccent, custom = true) {
+                    pick("Light color", look.lightColor) { c -> saveLook { it.copy(lightColor = c, lightAccent = false) } }
+                }
+            }
+            OutlinedButton({ svc?.previewLight() }, enabled = svc != null) { Text("Flash it") }
+        }
+    }
+    SwitchRow("Show on the edge while adjusting", onEdge && svc != null) { onEdge = it }
+    if (svc == null) Text("Turn on the button access (accessibility) service to see it on the edge.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    LiveSlider("Position (how far down the key's middle is)", look.lightPosK, 0..1000, { "%.1f%%".format(it / 10f) }, step = true,
+        onDrag = { v -> drag(look.copy(lightPosK = v)) }, onDone = { v -> done(look.copy(lightPosK = v)) })
+    LiveSlider("Key size (length of the lit edge)", look.lightKey, 5..400, { "%.1f%%".format(it / 10f) }, step = true,
+        onDrag = { v -> drag(look.copy(lightKey = v)) }, onDone = { v -> done(look.copy(lightKey = v)) })
+    LiveSlider("Spread (how far it glows out)", look.lightReach, 3..150, { "$it%" },
+        onDrag = { v -> drag(look.copy(lightReach = v)) }, onDone = { v -> done(look.copy(lightReach = v)) })
+    LiveSlider("Fade (how fast it drops off)", look.lightFade, 0..100, { "$it%" },
+        onDrag = { v -> drag(look.copy(lightFade = v)) }, onDone = { v -> done(look.copy(lightFade = v)) })
+    LiveSlider("Intensity", look.lightIntensity, 0..100, { "$it%" },
+        onDrag = { v -> drag(look.copy(lightIntensity = v)) }, onDone = { v -> done(look.copy(lightIntensity = v)) })
+    Text("Position also sets where the quick menu grows out from. Use − and + for single, tiny steps.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** A slider that reports every move (for live preview) and saves when let go; optional − / + nudges. */
+@Composable
+private fun LiveSlider(label: String, value: Int, range: IntRange, fmt: (Int) -> String, step: Boolean = false,
+                       onDrag: (Int) -> Unit, onDone: (Int) -> Unit) {
+    var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            Text(fmt(v.toInt()), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (step) androidx.compose.material3.TextButton({
+                val n = (v.toInt() - 1).coerceIn(range); v = n.toFloat(); onDone(n)
+            }) { Text("−", style = MaterialTheme.typography.titleLarge) }
+            Slider(v, { v = it; onDrag(it.toInt()) }, Modifier.weight(1f),
+                valueRange = range.first.toFloat()..range.last.toFloat(), onValueChangeFinished = { onDone(v.toInt()) })
+            if (step) androidx.compose.material3.TextButton({
+                val n = (v.toInt() + 1).coerceIn(range); v = n.toFloat(); onDone(n)
+            }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+        }
     }
 }

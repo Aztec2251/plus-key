@@ -364,12 +364,13 @@ data class Look(
     val lightIntensity: Int = 45,
     /** 0..100: how quickly it fades going outwards (0 = evenly, 100 = only a glow right at the key). */
     val lightFade: Int = 65,
-    /** How far it reaches across, % of the screen width. */
-    val lightWidth: Int = 60,
-    /** How far it reaches up and down, % of the screen height. */
-    val lightHeight: Int = 20,
-    /** Where the Plus Key is, % of the way down the screen. The quick menu grows from here too. */
-    val lightPos: Int = 24,
+    /** Length of the lit strip along the edge (the key's size), % of the screen height ×10 (70 = 7%). */
+    val lightKey: Int = 70,
+    /** How far the light spreads out from that strip, % of the screen width. */
+    val lightReach: Int = 35,
+    /** Where the middle of the Plus Key is, in tenths of a % of the way down the screen (240 = 24%).
+     *  The quick menu grows from here too. */
+    val lightPosK: Int = 240,
     /** Three soft lights behind the glass (top left, right, bottom left). */
     val glow: List<Long> = listOf(0xFFFF4A2E, 0xFF5B4BFF, 0xFF26C6B0),
     /** How bright the lights are, 0..100. */
