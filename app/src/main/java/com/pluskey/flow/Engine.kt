@@ -61,6 +61,7 @@ object FlowEngine {
     fun init(ctx: Context) {
         app = ctx.applicationContext
         prefs = app.getSharedPreferences("flow_vars", Context.MODE_PRIVATE)
+        FlowLog.init(app)
         scope.launch {
             Store.config.map { c -> c.flows }.distinctUntilChanged().collect { Watchers.sync(app, it) }
         }
@@ -82,6 +83,15 @@ object FlowEngine {
     val runs: StateFlow<Map<String, List<RunRecord>>> get() = _runs
 
     private fun record(f: Flow, r: Run, trigger: String, started: Long, result: String) {
+        val kind = when {
+            result.startsWith("Skipped") -> "skipped"
+            result.startsWith("Stopped") || result == "Cancelled" -> "stopped"
+            r.problems > 0 -> "problem"
+            else -> "ran"
+        }
+        FlowLog.add(LogEntry(started, f.id, f.name, trigger, kind,
+            if (kind == "problem") "$result · ${r.problems} problem${if (r.problems == 1) "" else "s"}" else result,
+            System.currentTimeMillis() - started, r.lines.take(40)))
         val vars = r.vars.filterKeys { it != "trigger" }.mapValues { (_, v) -> if (v.length > 120) v.take(120) + "…" else v }
         val rec = RunRecord(started, trigger, result, r.lines.toList(), vars)
         _runs.value = _runs.value + (f.id to (listOf(rec) + (_runs.value[f.id] ?: emptyList())).take(5))
@@ -167,8 +177,9 @@ object FlowEngine {
         val trigger = data["trigger"] ?: "Run"
         try {
             if (checkConditions && f.conditions.isNotEmpty() && !r.test(f.conditions, any = false)) {
-                log(f.name, "skipped (conditions not met)")
-                record(f, r, trigger, started, "Skipped: checks didn't pass")
+                val why = r.failed?.let { "“$it” didn't pass" } ?: "checks didn't pass"
+                log(f.name, "skipped ($why)")
+                record(f, r, trigger, started, "Skipped: $why")
                 return
             }
             log(f.name, "started · $trigger")
@@ -204,6 +215,9 @@ class Run(val flow: Flow, val vars: MutableMap<String, String>) {
 
     /** What this run logged (errors, Log blocks), kept for its run record. */
     val lines = mutableListOf<String>()
+    /** Blocks that failed with an error, and the first check that didn't pass. */
+    var problems = 0
+    var failed: String? = null
 
     fun log(msg: String) {
         lines += msg
@@ -298,6 +312,7 @@ class Run(val flow: Flow, val vars: MutableMap<String, String>) {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
+            problems++
             log("${def.label}: ${e.message ?: e.javaClass.simpleName}")
         }
     }
@@ -309,7 +324,10 @@ class Run(val flow: Flow, val vars: MutableMap<String, String>) {
         for (c in active) {
             val ok = check(c)
             if (any && ok) return true
-            if (!any && !ok) return false
+            if (!any && !ok) {
+                if (failed == null) failed = (Blocks[c.type]?.label ?: c.type) + if (c.p["not"] == "1") " (not)" else ""
+                return false
+            }
         }
         return !any
     }

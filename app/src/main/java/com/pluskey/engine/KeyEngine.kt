@@ -34,6 +34,9 @@ class KeyEngine(private val host: Host) {
         var consumed = false
         var longTask: Runnable? = null
         var finishTask: Runnable? = null
+        /** Press patterns: the sequence so far ("S"/"L") and when the current press started. */
+        var seq = ""
+        var downAt = 0L
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -60,7 +63,9 @@ class KeyEngine(private val host: Host) {
             .toSet()
     }
 
-    private fun wanted(key: KeyConfig) = rulesFor(key).map { it.gesture }.toSet() + flowGestures(key)
+    private fun wanted(key: KeyConfig) = rulesFor(key).map { it.gesture }.toSet() + flowGestures(key) +
+        (if (key.id == Store.current.plusKeyId && Store.current.gaming.plusAction.type != com.pluskey.model.ActionType.NONE &&
+            com.pluskey.toggles.GamingMode.on) setOf(Gesture.SINGLE) else emptySet())
 
     /** Should a key event with this scan code be swallowed (hidden from the system)? */
     fun isBound(scan: Int): Boolean {
@@ -73,6 +78,8 @@ class KeyEngine(private val host: Host) {
     fun onKey(scan: Int, down: Boolean, consumed: Boolean) {
         val key = Store.current.keyByScan(scan) ?: return
         val s = states.getOrPut(scan) { PressState() }
+
+        if (key.patterns && wanted(key).any { it.pattern }) { onPatternKey(key, s, down, consumed); return }
 
         if (down) {
             if (s.pressed) return // auto-repeat or duplicate
@@ -123,12 +130,56 @@ class KeyEngine(private val host: Host) {
         }
     }
 
+    /**
+     * Press-pattern mode: each press is short or long (held past the key's hold time). After each
+     * release, fire at once if no mapped pattern continues this sequence, else wait for the next press.
+     */
+    private fun onPatternKey(key: KeyConfig, s: PressState, down: Boolean, consumed: Boolean) {
+        if (down) {
+            if (s.pressed) return
+            s.pressed = true
+            s.consumed = consumed
+            s.downAt = android.os.SystemClock.uptimeMillis()
+            s.finishTask?.let(handler::removeCallbacks); s.finishTask = null
+            if (key.id == Store.current.plusKeyId && (consumed || wanted(key).isNotEmpty())) host.plusLight(true)
+            // A light tick once the press counts as long, so patterns can be felt.
+            val task = Runnable {
+                if (s.pressed) com.pluskey.service.KeyService.instance?.let {
+                    com.pluskey.service.Haptics.event(it, com.pluskey.service.Haptics.Event.KEY, com.pluskey.model.HapticStyle.TICK)
+                }
+            }
+            s.longTask = task
+            handler.postDelayed(task, key.longPressMs.toLong())
+            return
+        }
+        if (!s.pressed) return
+        s.pressed = false
+        if (key.id == Store.current.plusKeyId) host.plusLight(false)
+        s.longTask?.let(handler::removeCallbacks)
+        val held = android.os.SystemClock.uptimeMillis() - s.downAt
+        s.seq += if (held >= key.longPressMs) "L" else "S"
+        val codes = wanted(key).map { it.code }
+        val seq = s.seq
+        val wasConsumed = s.consumed
+        val finish = Runnable {
+            s.seq = ""; s.finishTask = null
+            val g = Gesture.forCode(seq)
+            if (g != null && (key.tripleEnabled || g != Gesture.TRIPLE)) fire(key, g, wasConsumed)
+        }
+        if (codes.none { it.length > seq.length && it.startsWith(seq) } || seq.length >= 4) finish.run()
+        else { s.finishTask = finish; handler.postDelayed(finish, key.multiClickMs.toLong()) }
+    }
+
     private fun fire(key: KeyConfig, gesture: Gesture, consumed: Boolean) {
         val fg = host.foregroundPkg()
         val st = host.screenState()
         if (gesture == Gesture.TRIPLE && !key.tripleEnabled) return
         val rules = Store.current.bindings.filter { it.keyId == key.id && it.gesture == gesture && (it.state == null || it.state == st) }
         // Most specific wins: app + screen state, app, screen state, then everywhere.
+        // Gaming mode can give the Plus Key's single press a different job.
+        val gameAction = Store.current.gaming.plusAction
+        if (gesture == Gesture.SINGLE && key.id == Store.current.plusKeyId && gameAction.type != com.pluskey.model.ActionType.NONE &&
+            com.pluskey.toggles.GamingMode.on) { host.perform(Binding(keyId = key.id, gesture = gesture, action = gameAction)); return }
         val rule = rules.firstOrNull { it.appPkg != null && it.appPkg == fg && it.state != null }
             ?: rules.firstOrNull { it.appPkg != null && it.appPkg == fg }
             ?: rules.firstOrNull { it.appPkg == null && it.state != null }

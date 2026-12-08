@@ -78,12 +78,12 @@ class ChoiceActivity : ComponentActivity() {
             askRich(ctx, title, options.map { Option(it) }, grid = false, timeoutMs = timeoutMs)
 
         /** Shows the popup and waits for a choice: its index, or null if dismissed or timed out. */
-        suspend fun askRich(ctx: Context, title: String, options: List<Option>, grid: Boolean, timeoutMs: Long = 60_000, fromButton: Boolean = false): Int? {
+        suspend fun askRich(ctx: Context, title: String, options: List<Option>, grid: Boolean, timeoutMs: Long = 60_000, fromButton: Boolean = false, big: Boolean = false): Int? {
             val id = ids.incrementAndGet()
             val d = CompletableDeferred<Int?>()
             pending[id] = d
             val i = Intent(ctx, ChoiceActivity::class.java)
-                .putExtra("id", id).putExtra("title", title).putExtra("grid", grid).putExtra("fromButton", fromButton)
+                .putExtra("id", id).putExtra("title", title).putExtra("grid", grid).putExtra("fromButton", fromButton).putExtra("big", big)
                 .putExtra("options", options.map { it.label }.toTypedArray())
                 .putExtra("subs", options.map { it.sub }.toTypedArray())
                 .putExtra("icons", options.map { it.icon }.toTypedArray())
@@ -97,6 +97,7 @@ class ChoiceActivity : ComponentActivity() {
     private var id = 0
     private var answered = false
     private var fromButton = false
+    private var big = false
     /** Set to false to play the glass panel's exit animation before the window goes. */
     private val visible = mutableStateOf(true)
 
@@ -131,6 +132,7 @@ class ChoiceActivity : ComponentActivity() {
         }
         id = intent.getIntExtra("id", 0)
         fromButton = intent.getBooleanExtra("fromButton", false)
+        big = intent.getBooleanExtra("big", false)
         val title = intent.getStringExtra("title").orEmpty()
         val grid = intent.getBooleanExtra("grid", false)
         val labels = intent.getStringArrayExtra("options")?.toList().orEmpty()
@@ -280,12 +282,12 @@ class ChoiceActivity : ComponentActivity() {
         val shape = RoundedCornerShape(20.dp)
         Row(
             Modifier.fillMaxWidth().clip(shape).background(Color(0xD916161C)).glass(shape, Color(0x0FFFFFFF), strength = 0.9f).clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 18.dp, vertical = if (big) 22.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (o.icon.isNotEmpty()) { OptionIcon(o.icon, 24); Spacer(Modifier.width(14.dp)) }
+            if (o.icon.isNotEmpty()) { OptionIcon(o.icon, if (big) 32 else 24); Spacer(Modifier.width(16.dp)) }
             Column(Modifier.weight(1f)) {
-                Text(o.label, style = MaterialTheme.typography.bodyLarge.copy(shadow = shadow, fontWeight = FontWeight.Medium), color = Color.White)
+                Text(o.label, style = (if (big) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge).copy(shadow = shadow, fontWeight = FontWeight.Medium), color = Color.White)
                 if (o.sub.isNotEmpty()) Text(o.sub, style = MaterialTheme.typography.bodySmall.copy(shadow = shadow), color = MaterialTheme.colorScheme.primary)
             }
         }

@@ -17,17 +17,26 @@ data class KeyConfig(
     val longPressMs: Int = 450,
     /** Off = triple press ignored, so a double press fires instantly on the second release. */
     val tripleEnabled: Boolean = true,
+    /** Morse-style patterns (short/long sequences) on. Every press then resolves when you let go. */
+    val patterns: Boolean = false,
 )
 
-enum class Gesture(val label: String, val clicks: Int) {
-    SINGLE("Single press", 1),
-    DOUBLE("Double press", 2),
-    TRIPLE("Triple press", 3),
-    HOLD("Hold", 0),
-    PRESS_HOLD("Press then hold", 2);
+/** [code]: the press sequence, S = short, L = long. [pattern] = only offered with press patterns on. */
+enum class Gesture(val label: String, val clicks: Int, val code: String, val pattern: Boolean = false) {
+    SINGLE("Single press", 1, "S"),
+    DOUBLE("Double press", 2, "SS"),
+    TRIPLE("Triple press", 3, "SSS"),
+    HOLD("Hold", 0, "L"),
+    PRESS_HOLD("Press then hold", 2, "SL"),
+    LONG_SHORT("Long, short  ▬ •", 2, "LS", true),
+    LONG_LONG("Long, long  ▬ ▬", 2, "LL", true),
+    SHORT_SHORT_LONG("Short, short, long  • • ▬", 3, "SSL", true),
+    SHORT_LONG_SHORT("Short, long, short  • ▬ •", 3, "SLS", true),
+    LONG_SHORT_SHORT("Long, short, short  ▬ • •", 3, "LSS", true);
 
     companion object {
         fun forClicks(n: Int) = when (n) { 1 -> SINGLE; 2 -> DOUBLE; else -> TRIPLE }
+        fun forCode(c: String) = entries.firstOrNull { it.code == c }
     }
 }
 
@@ -342,6 +351,14 @@ data class Config(
     val look: Look = Look(),
     /** Quick menu as a grid of icons (else a list). */
     val quickMenuGrid: Boolean = true,
+    /** Per-app quick menus: when on, an app with its own list shows that instead of [quickMenu]. */
+    val quickMenuPerApp: Boolean = false,
+    val appQuickMenus: Map<String, List<Action>> = emptyMap(),
+    /** On the lock screen, show the quick menu as a simple list of big rows (no liquid glass). */
+    val lockMenuSimple: Boolean = false,
+    /** Per-app refresh rate / brightness, by package. */
+    val appDisplay: Map<String, AppDisplayRule> = emptyMap(),
+    val gaming: Gaming = Gaming(),
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }
@@ -418,4 +435,17 @@ data class Haptics(
     val lengthMs: Int = 40,
     val onTile: Boolean = false,
     val onFlow: Boolean = true,
+)
+
+/** While this app is open. refresh: 0 = leave alone, -1 = the screen's highest, else Hz. brightness: -1 = leave alone, else 0..100 %. */
+@Serializable
+data class AppDisplayRule(val refresh: Int = 0, val brightness: Int = -1)
+
+/** What gaming mode does. [plusAction]: Plus Key single press while it's on (NONE = unchanged). */
+@Serializable
+data class Gaming(
+    val dnd: Boolean = true,
+    val maxRefresh: Boolean = true,
+    val clearBackground: Boolean = true,
+    val plusAction: Action = Action(ActionType.NONE),
 )

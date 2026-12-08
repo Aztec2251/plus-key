@@ -847,6 +847,19 @@ object Blocks {
                 val now = d["level"]?.toIntOrNull() ?: return@trig false
                 if (b.p["dir"] == "above") prev < x && now >= x else prev > x && now <= x
             })
+        trig("t_temp", "Battery temperature", Cat.POWER, choice("dir", "When it", "above" to "Rises to", "below" to "Drops to"),
+            num("temp", "Temperature °C", "40"),
+            desc = "Fires once when the battery crosses that temperature. {temp} holds the temperature in °C.",
+            match = { b, d ->
+                val x = (b.p["temp"]?.replace(',', '.')?.toDoubleOrNull() ?: 40.0) * 10
+                val prev = d["prev"]?.toIntOrNull() ?: return@trig false
+                val now = d["now"]?.toIntOrNull() ?: return@trig false
+                if (b.p["dir"] == "below") prev > x && now <= x else prev < x && now >= x
+            })
+        trig("t_nfc", "NFC tag scanned", Cat.GENERAL, text("id", "Tag ID (blank = any tag)", hint = "e.g. 04A2B3C4D5"),
+            desc = "Hold the phone to an NFC tag (screen on and unlocked). {tag} holds the tag's ID: run it once with " +
+                "a Notify block showing {tag} to learn an ID, then paste it here to react to just that tag.",
+            match = { b, d -> (b.p["id"] ?: "").trim().let { it.isEmpty() || it.equals(d["tag"], ignoreCase = true) } })
         trig("t_saver", "Battery saver changes", Cat.POWER, choice("state", "When it turns", "any" to "Either way", "on" to "On", "off" to "Off"), match = ::stateMatch)
 
         cond("c_battery", "Battery level", Cat.POWER, choice("op", "Is", "lt" to "Below", "gt" to "Above"), num("level", "Level %", "20")) { b ->

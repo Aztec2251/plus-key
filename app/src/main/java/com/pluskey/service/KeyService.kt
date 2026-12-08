@@ -140,6 +140,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         if (pkg in ignoredPkgs || pkg == foreground) return
         val old = foreground
         foreground = pkg
+        com.pluskey.toggles.AppDisplay.onApp(pkg)
         // Flow triggers (the home screen doesn't count as an app here).
         if (old != null && old !in launcherPkgs) com.pluskey.flow.FlowEngine.emit("t_app_close", mapOf("app" to old))
         if (pkg !in launcherPkgs) com.pluskey.flow.FlowEngine.emit("t_app_open", mapOf("app" to pkg))
@@ -270,15 +271,19 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             ActionType.SHELL -> if (a.text.isNotBlank()) ShizukuBridge.execAsync(a.text)
             ActionType.RUN_FLOW -> com.pluskey.flow.FlowEngine.startById(a.pkg, manual = false)
             ActionType.QUICK_MENU -> scope.launch {
-                val items = cfg.quickMenu.filter { it.type != ActionType.QUICK_MENU }
+                val fg = foreground
+                val appList = if (cfg.quickMenuPerApp && fg != null) cfg.appQuickMenus[fg]?.takeIf { it.isNotEmpty() } else null
+                val items = (appList ?: cfg.quickMenu).filter { it.type != ActionType.QUICK_MENU }
                 if (items.isEmpty()) return@launch
+                val simple = cfg.lockMenuSimple && screenState() == "locked"
+                val title = if (appList != null && fg != null) com.pluskey.ui.Apps.label(this@KeyService, fg) else "Quick menu"
                 val opts = items.map { a ->
                     val (label, sub) = com.pluskey.ui.quickLabel(this@KeyService, a)
                     com.pluskey.ui.ChoiceActivity.Option(label, sub, com.pluskey.ui.actionIcon(a))
                 }
-                if (cfg.look.liquidMenu) runCatching { com.pluskey.ui.LiquidGlass.set(screenshot(), cfg.look.menuFrost) }
+                if (cfg.look.liquidMenu && !simple) runCatching { com.pluskey.ui.LiquidGlass.set(screenshot(), cfg.look.menuFrost) }
                     .onFailure { com.pluskey.ui.LiquidGlass.clear() }
-                val pick = com.pluskey.ui.ChoiceActivity.askRich(this@KeyService, "Quick menu", opts, cfg.quickMenuGrid, fromButton = true) ?: return@launch
+                val pick = com.pluskey.ui.ChoiceActivity.askRich(this@KeyService, title, opts, cfg.quickMenuGrid && !simple, fromButton = true, big = simple) ?: return@launch
                 kotlinx.coroutines.delay(150) // let the menu close first (gestures, back…)
                 run(items[pick])
             }

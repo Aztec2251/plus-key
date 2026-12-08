@@ -165,6 +165,8 @@ private fun Screen(tick: Int) {
                     HapticsCard()
                     FlashlightCard()
                     ShizukuCard()
+                    GamingCard()
+                    AppDisplayCard()
                     MusicCard()
                     LockMediaCard()
                 }
@@ -172,6 +174,7 @@ private fun Screen(tick: Int) {
                     AlarmChargeCard()
                     BypassChargeCard()
                     IdleSaverCard()
+                    WakeSpyCard()
                     AppBatteryScreen()
                 }
                 Page.BACKUP -> BackupCard()
@@ -397,11 +400,11 @@ private fun PlusKeyCard() {
             Button({ usePlusKey(735, 0) }, Modifier.fillMaxWidth()) { Text("Use OnePlus 15 Plus Key (scan code 735)") }
             OutlinedButton({ recording = true }, Modifier.fillMaxWidth()) { Text("Detect it instead") }
         } else {
-            Gesture.entries.filter { it != Gesture.TRIPLE || key.tripleEnabled }.forEach { g ->
+            Gesture.entries.filter { (it != Gesture.TRIPLE || key.tripleEnabled) && (!it.pattern || key.patterns) }.forEach { g ->
                 val binding = cfg.bindings.firstOrNull { it.keyId == key.id && it.gesture == g && it.appPkg == null && it.state == null }
                 val current = binding?.action ?: Action()
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.label, Modifier.width(100.dp), style = MaterialTheme.typography.bodyMedium)
+                    Text(g.label, Modifier.width(if (g.pattern) 118.dp else 100.dp), style = MaterialTheme.typography.bodyMedium)
                     ActionChooser(current, Modifier.weight(1f)) { Store.setGlobal(key.id, g, it) }
                     if (binding != null) VibeButton("Vibration: ${g.label}", binding.vibe) { Store.setVibe(binding.id, it) }
                 }
@@ -450,28 +453,63 @@ private fun QuickMenuCard() {
         Text("Set a press to \"Quick menu\" and it pops up these choices as a glass menu. Apps show their icon, toggles show whether they're on. Up to 12.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SwitchRow("Show as a grid of icons", cfg.quickMenuGrid) { v -> Store.update { it.copy(quickMenuGrid = v) } }
-        cfg.quickMenu.forEachIndexed { i, a ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                QuickIcon(actionIcon(a))
-                Spacer(Modifier.width(8.dp))
-                ActionChooser(a, Modifier.weight(1f)) { na ->
-                    Store.update { c -> c.copy(quickMenu = c.quickMenu.toMutableList().also { it[i] = na }) }
-                }
-                TextButton({ Store.update { c -> c.copy(quickMenu = c.quickMenu.moved(a, -1)) } }, enabled = i > 0,
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("▲") }
-                TextButton({ Store.update { c -> c.copy(quickMenu = c.quickMenu.toMutableList().also { it.removeAt(i) }) } },
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("✕") }
-            }
-        }
+        SwitchRow("Simple big list on the lock screen", cfg.lockMenuSimple) { v -> Store.update { it.copy(lockMenuSimple = v) } }
+        QuickList(cfg.quickMenu) { l -> Store.update { it.copy(quickMenu = l) } }
         if (cfg.quickMenu.isNotEmpty()) OutlinedButton({
             val svc = com.pluskey.service.KeyService.instance
             if (svc != null) svc.run(Action(ActionType.QUICK_MENU))
             else android.widget.Toast.makeText(ctx, "Turn on button access first", android.widget.Toast.LENGTH_SHORT).show()
         }, Modifier.fillMaxWidth()) { Text("Preview") }
-        if (cfg.quickMenu.size < 12) OutlinedButton({
-            Store.update { c -> c.copy(quickMenu = c.quickMenu + Action(ActionType.FLASHLIGHT)) }
-        }, Modifier.fillMaxWidth()) { Text("Add choice") }
+
+        SwitchRow("Different menu in certain apps", cfg.quickMenuPerApp) { v -> Store.update { it.copy(quickMenuPerApp = v) } }
+        if (cfg.quickMenuPerApp) {
+            Text("In these apps the Plus Key shows their own menu; everywhere else shows the one above.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            var open by remember { mutableStateOf<String?>(null) }
+            var picking by remember { mutableStateOf(false) }
+            cfg.appQuickMenus.forEach { (pkg, list) ->
+                Row(Modifier.fillMaxWidth().clickable { open = if (open == pkg) null else pkg }.padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    QuickIcon("app:$pkg")
+                    Spacer(Modifier.width(10.dp))
+                    Text(com.pluskey.ui.Apps.label(ctx, pkg), Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                    Text("${list.size} item${if (list.size == 1) "" else "s"}  ${if (open == pkg) "▴" else "▾"}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                }
+                if (open == pkg) {
+                    QuickList(list) { l -> Store.update { c -> c.copy(appQuickMenus = c.appQuickMenus + (pkg to l)) } }
+                    TextButton({ Store.update { c -> c.copy(appQuickMenus = c.appQuickMenus - pkg) }; open = null }) {
+                        Text("Remove this app's menu", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            OutlinedButton({ picking = true }, Modifier.fillMaxWidth()) { Text("Add an app") }
+            if (picking) AppPickerDialog("Menu for…", onPick = { p ->
+                picking = false
+                if (p != null) {
+                    Store.update { c -> c.copy(appQuickMenus = c.appQuickMenus + (p to (c.appQuickMenus[p] ?: c.quickMenu))) }
+                    open = p
+                }
+            }, onDismiss = { picking = false })
+        }
     }
+}
+
+/** Edit a list of quick menu choices: icon, action, move up, remove, add (up to 12). */
+@Composable
+private fun QuickList(items: List<Action>, onChange: (List<Action>) -> Unit) {
+    items.forEachIndexed { i, a ->
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            QuickIcon(actionIcon(a))
+            Spacer(Modifier.width(8.dp))
+            ActionChooser(a, Modifier.weight(1f)) { na -> onChange(items.toMutableList().also { it[i] = na }) }
+            TextButton({ onChange(items.moved(a, -1)) }, enabled = i > 0,
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("▲") }
+            TextButton({ onChange(items.toMutableList().also { it.removeAt(i) }) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("✕") }
+        }
+    }
+    if (items.size < 12) OutlinedButton({ onChange(items + Action(ActionType.FLASHLIGHT)) }, Modifier.fillMaxWidth()) { Text("Add choice") }
 }
 
 /** Small icon for a quick menu row: app icon or the action's symbol. */
@@ -497,6 +535,12 @@ private fun KeyTiming(key: KeyConfig) {
     SwitchRow("Triple press (off = faster double press)", key.tripleEnabled) { v ->
         Store.update { c -> c.copy(keys = c.keys.map { if (it.id == key.id) it.copy(tripleEnabled = v) else it }) }
     }
+    SwitchRow("Press patterns (Morse style: short and long presses)", key.patterns) { v ->
+        Store.update { c -> c.copy(keys = c.keys.map { if (it.id == key.id) it.copy(patterns = v) else it }) }
+    }
+    if (key.patterns) Text("A press held past the hold time counts as long (you'll feel a tick). With a pattern mapped, " +
+        "Hold fires when you let go instead of while held.", style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
     TimingSlider("Wait for next press", key.multiClickMs, 150..1000) { v ->
         Store.update { c -> c.copy(keys = c.keys.map { if (it.id == key.id) it.copy(multiClickMs = v) else it }) }
     }
@@ -579,7 +623,7 @@ private fun RuleDialog(onDismiss: () -> Unit) {
                 }
                 Text("Press", style = MaterialTheme.typography.labelLarge)
                 androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Gesture.entries.forEach { g ->
+                    Gesture.entries.filter { !it.pattern || cfg.key(keyId ?: "")?.patterns == true }.forEach { g ->
                         FilterChip(gesture == g, { gesture = g }, { Text(g.label.removeSuffix(" press")) })
                     }
                 }

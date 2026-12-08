@@ -56,6 +56,7 @@ object Watchers {
 
     // remembered between events, to detect "crossing" a level
     private var lastBattery = -1
+    private var lastTemp = Int.MIN_VALUE
     private var lastLux = -1f
     private var lastMedia = false
 
@@ -71,6 +72,12 @@ object Watchers {
         if ("t_mobile" in types) mobile(ctx)
         if ("t_internet" in types) internet(ctx)
         if ("t_headphones" in types) headphones(ctx)
+        runCatching {
+            ctx.packageManager.setComponentEnabledSetting(android.content.ComponentName(ctx, com.pluskey.ui.NfcActivity::class.java),
+                if ("t_nfc" in types) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+                else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                android.content.pm.PackageManager.DONT_KILL_APP)
+        }
         if ("t_media" in types) media(ctx)
         triggers.filter { it.second.type == "t_setting" }.map { it.second }.forEach { setting(ctx, it) }
         sensors(ctx, triggers.map { it.second }.filter { it.type in setOf("t_shake", "t_flip", "t_proximity", "t_light") })
@@ -83,7 +90,7 @@ object Watchers {
         val f = IntentFilter()
         if ("t_screen" in types) listOf(Intent.ACTION_SCREEN_ON, Intent.ACTION_SCREEN_OFF, Intent.ACTION_USER_PRESENT).forEach(f::addAction)
         if ("t_charger" in types) listOf(Intent.ACTION_POWER_CONNECTED, Intent.ACTION_POWER_DISCONNECTED).forEach(f::addAction)
-        if ("t_battery" in types) f.addAction(Intent.ACTION_BATTERY_CHANGED)
+        if ("t_battery" in types || "t_temp" in types) f.addAction(Intent.ACTION_BATTERY_CHANGED)
         if ("t_saver" in types) f.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
         if ("t_airplane" in types) f.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
         if ("t_ringer" in types) f.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
@@ -122,6 +129,13 @@ object Watchers {
                 val prev = lastBattery
                 lastBattery = level
                 if (prev >= 0 && prev != level) FlowEngine.emit("t_battery", mapOf("prev" to "$prev", "level" to "$level"))
+                val temp = i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
+                if (temp != Int.MIN_VALUE) {
+                    val pt = lastTemp
+                    lastTemp = temp
+                    if (pt != Int.MIN_VALUE && pt != temp)
+                        FlowEngine.emit("t_temp", mapOf("prev" to "$pt", "now" to "$temp", "temp" to "%.1f".format(temp / 10.0)))
+                }
             }
             PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> emit("t_saver",
                 mapOf("state" to if (ctx.getSystemService(PowerManager::class.java).isPowerSaveMode) "on" else "off"))

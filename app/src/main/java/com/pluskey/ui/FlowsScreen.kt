@@ -1,5 +1,10 @@
 package com.pluskey.ui
 
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -142,22 +147,94 @@ private fun FlowCard(f: Flow, isRunning: Boolean, onEdit: () -> Unit) {
 
 @Composable
 private fun ActivityLog() {
-    val log by FlowEngine.log.collectAsState()
+    val entries by com.pluskey.flow.FlowLog.entries.collectAsState()
     var open by remember { mutableStateOf(false) }
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Activity", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                if (open && log.isNotEmpty()) TextButton({ FlowEngine.clearLog() }) { Text("Clear") }
-                TextButton({ open = !open }) { Text(if (open) "Hide" else "Show") }
+    Card(Modifier.clickable { open = true }) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Flow log", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                val last = entries.firstOrNull()
+                Text(last?.let { "${it.flow} · ${it.result} · ${ago(it.at)}" } ?: "Nothing has run yet.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (open) Text(
-                if (log.isEmpty()) "Nothing has run yet." else log.take(40).joinToString("\n"),
-                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            else Text(log.firstOrNull() ?: "Nothing has run yet.", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("Open", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    if (open) FlowLogDialog { open = false }
+}
+
+private fun ago(t: Long): String {
+    val s = (System.currentTimeMillis() - t) / 1000
+    return when {
+        s < 60 -> "just now"
+        s < 3600 -> "${s / 60} min ago"
+        s < 86400 -> "${s / 3600} h ago"
+        else -> "${s / 86400} d ago"
+    }
+}
+
+/** Full timeline of flow runs: what ran, what was skipped and why, and what went wrong. */
+@Composable
+private fun FlowLogDialog(onDismiss: () -> Unit) {
+    val entries by com.pluskey.flow.FlowLog.entries.collectAsState()
+    var filter by remember { mutableStateOf("all") }
+    var expanded by remember { mutableStateOf<Long?>(null) }
+    val day = remember { java.text.SimpleDateFormat("EEE d MMM", java.util.Locale.getDefault()) }
+    val time = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()) }
+    val shown = entries.filter { filter == "all" || it.kind == filter || (filter == "problem" && it.kind == "stopped") }
+    androidx.compose.ui.window.Dialog(onDismiss, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        androidx.compose.material3.Surface(Modifier.fillMaxWidth(0.94f).fillMaxHeight(0.88f), shape = RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Flow log", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    if (entries.isNotEmpty()) TextButton({ com.pluskey.flow.FlowLog.clear() }) { Text("Clear") }
+                    TextButton(onDismiss) { Text("Close") }
+                }
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("all" to "All", "ran" to "Ran", "skipped" to "Skipped", "problem" to "Problems").forEach { (k, l) ->
+                        FilterChip(filter == k, { filter = k }, { Text(l) })
+                    }
+                }
+                if (shown.isEmpty()) Text("Nothing here yet.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    var lastDay = ""
+                    shown.forEach { e ->
+                        val d = day.format(java.util.Date(e.at))
+                        if (d != lastDay) {
+                            lastDay = d
+                            item(key = "d$d") {
+                                Text(d, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+                            }
+                        }
+                        item(key = "${e.at}${e.flowId}") {
+                            val color = when (e.kind) {
+                                "ran" -> androidx.compose.ui.graphics.Color(0xFF4CD07D)
+                                "skipped" -> androidx.compose.ui.graphics.Color(0xFF8A8A96)
+                                else -> MaterialTheme.colorScheme.error
+                            }
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                                .clickable { expanded = if (expanded == e.at) null else e.at }.padding(10.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    androidx.compose.foundation.layout.Box(Modifier.size(9.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                                        .background(color))
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(e.flow, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                                    Text(time.format(java.util.Date(e.at)), style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text("${e.trigger} → ${e.result}", style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 19.dp))
+                                if (expanded == e.at && e.lines.isNotEmpty()) Text(e.lines.joinToString("\n"),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    modifier = Modifier.padding(start = 19.dp, top = 6.dp))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
