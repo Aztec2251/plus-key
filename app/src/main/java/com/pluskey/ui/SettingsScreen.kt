@@ -226,6 +226,30 @@ fun AlarmChargeCard() {
 }
 
 @Composable
+fun BypassChargeCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cfg by Store.config.collectAsState()
+    val st by com.pluskey.toggles.BypassCharge.status.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(cfg.bypassAtLimit) { com.pluskey.toggles.BypassCharge.check(ctx, force = true) }
+    IconSection(R.drawable.ic_t_bolt, "Bypass charging at the limit") {
+        SwitchRow("Bypass charging when the limit is reached", cfg.bypassAtLimit) { v ->
+            Store.update { it.copy(bypassAtLimit = v) }
+            com.pluskey.toggles.BypassCharge.check(ctx, force = true)
+        }
+        val s = st
+        if (cfg.bypassAtLimit && s != null && s.limit != null) Text(
+            "Battery ${s.level}% · limit ${s.limit}% · " + (if (s.plugged) "plugged in" else "not plugged in") +
+                " · bypass " + (if (s.bypass == true) "on" else "off"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+        )
+        Text("While plugged in at your charge limit, the phone runs straight from the charger instead of the battery. " +
+            "It switches off again when you unplug, or when the limit goes up (like 100% before an alarm) so it can keep charging, " +
+            "then comes back on at 100%. Needs Shizuku.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
 fun IdleSaverCard() {
     var on by remember { androidx.compose.runtime.mutableStateOf(com.pluskey.toggles.Toggles.flag(com.pluskey.toggles.IdleSaver.FLAG)) }
     IconSection(R.drawable.ic_t_leaf, "Idle battery saver") {

@@ -173,6 +173,7 @@ private fun Screen(tick: Int) {
                 }
                 Page.BATTERY -> {
                     AlarmChargeCard()
+                    BypassChargeCard()
                     IdleSaverCard()
                     AppBatteryScreen()
                 }

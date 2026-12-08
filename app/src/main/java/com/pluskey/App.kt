@@ -19,6 +19,7 @@ class App : Application() {
         com.pluskey.shell.Terminal.init(this)
         com.pluskey.flow.FlowEngine.init(this)
         com.pluskey.toggles.AlarmCharge.schedule(this)
+        com.pluskey.toggles.BypassCharge.init(this)
         // Keep toggle states live: re-watch when toggles change, re-check others on screen on.
         com.pluskey.flow.FlowEngine.scope.launch {
             Store.config.map { it.toggles }.distinctUntilChanged().collect { Toggles.watch(this@App) }

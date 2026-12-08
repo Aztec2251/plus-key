@@ -205,6 +205,8 @@ data class Config(
     val alarmChargeFrom: Int = 2,
     /** …up to this hour (24 h clock). */
     val alarmChargeTo: Int = 10,
+    /** Turn on bypass charging while plugged in at the charge limit. */
+    val bypassAtLimit: Boolean = false,
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun keyByScan(scan: Int) = keys.firstOrNull { it.scanCode == scan }
