@@ -124,6 +124,20 @@ fun WatchScreen() {
     }
 
     IconSection(R.drawable.ic_t_settings, "Watch settings") {
+        Text("Button input", style = MaterialTheme.typography.bodyMedium)
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            com.pluskey.watch.WatchInput.all.forEachIndexed { i, (v, l) ->
+                SegmentedButton(cfg.input == v, { editWatch(scope) { it.copy(input = v) } },
+                    SegmentedButtonDefaults.itemShape(i, com.pluskey.watch.WatchInput.all.size)) {
+                    Text(l.removeSuffix(" only"), maxLines = 1)
+                }
+            }
+        }
+        Hint(when (cfg.input) {
+            com.pluskey.watch.WatchInput.SHIZUKU -> "Only Shizuku reads the buttons; the accessibility service stays out of it. Needs Shizuku running on the watch."
+            com.pluskey.watch.WatchInput.ACCESSIBILITY -> "Only the accessibility service reads the buttons; Shizuku never takes one over. The power button then still does its own job."
+            else -> "Shizuku takes over buttons it can; the accessibility service covers the rest."
+        })
         PercentSlider("Hold time for a long press", cfg.longPressMs, 250..1000, " ms") { v -> editWatch(scope) { it.copy(longPressMs = (v / 10) * 10) } }
         PercentSlider("Gap between presses", cfg.multiClickMs, 200..700, " ms") { v -> editWatch(scope) { it.copy(multiClickMs = (v / 10) * 10) } }
         SwitchRow("Vibrate when a press runs something", cfg.vibrate) { v -> editWatch(scope) { it.copy(vibrate = v) } }

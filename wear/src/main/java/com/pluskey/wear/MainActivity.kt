@@ -314,6 +314,18 @@ private fun App() {
                     }
                 }
                 item {
+                    val all = com.pluskey.watch.WatchInput.all
+                    Chip(
+                        onClick = {
+                            val next = all[(all.indexOfFirst { it.first == cfg.input } + 1).mod(all.size)].first
+                            W.scope.launch { W.store.edit { it.copy(input = next) } }
+                        },
+                        label = { Text("Button input") },
+                        secondaryLabel = { Text(com.pluskey.watch.WatchInput.label(cfg.input) + " (tap to change)") },
+                        colors = ChipDefaults.secondaryChipColors(), modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                item {
                     val h by WatchShizuku.hold.collectAsState()
                     ToggleChip(h, { WatchShizuku.setHold(it) },
                         label = { Text("Hold buttons") }, secondaryLabel = { Text(if (h) "Mapped buttons do only your action" else "Off: buttons do their own job too") },

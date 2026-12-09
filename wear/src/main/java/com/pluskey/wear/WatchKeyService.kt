@@ -31,7 +31,19 @@ class WatchKeyService : AccessibilityService() {
 
     private val engine = WatchEngine({ a, v -> if (v) buzz(force = true); WatchActions.run(this, a) }, { buzz(light = true) }, WatchShizuku::replay)
 
-    override fun onServiceConnected() { instance = this }
+    override fun onServiceConnected() { instance = this; applyInput() }
+
+    /** In "Shizuku only" mode, stop asking the system for key events at all, so nothing goes through here. */
+    fun applyInput() {
+        val info = serviceInfo ?: return
+        val want = W.store.current.input != com.pluskey.watch.WatchInput.SHIZUKU
+        val has = info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS != 0
+        if (want == has) return
+        info.flags = if (want) info.flags or android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            else info.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
+        runCatching { serviceInfo = info }
+        WLog.add(if (want) "accessibility: reading buttons" else "accessibility: not reading buttons (Shizuku only)")
+    }
     override fun onDestroy() { instance = null; super.onDestroy() }
     override fun onAccessibilityEvent(event: AccessibilityEvent) {}
     override fun onInterrupt() {}
@@ -39,6 +51,7 @@ class WatchKeyService : AccessibilityService() {
     override fun onKeyEvent(event: KeyEvent): Boolean {
         // Presses PlusKey handed back to the system itself (Shizuku): let them through untouched.
         if (event.deviceId == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD) return false
+        if (W.store.current.input == com.pluskey.watch.WatchInput.SHIZUKU) return false
         if (event.scanCode != 0) WatchShizuku.sawByAccessibility(event.scanCode)
         if (event.repeatCount == 0) WLog.add("accessibility: key ${event.keyCode} scan ${event.scanCode} " +
             (if (event.action == KeyEvent.ACTION_DOWN) "down" else "up"))
@@ -123,7 +136,20 @@ object WatchActions {
     fun run(ctx: Context, a: WatchAction) {
         val svc = WatchKeyService.instance
         fun global(g: Int) {
-            if (svc == null) toast(ctx, "Turn on PlusKey in the watch's accessibility settings") else svc.performGlobalAction(g)
+            if (svc != null) { svc.performGlobalAction(g); return }
+            // No accessibility service: do it through Shizuku instead.
+            val cmd = when (g) {
+                AccessibilityService.GLOBAL_ACTION_BACK -> "input keyevent 4"
+                AccessibilityService.GLOBAL_ACTION_HOME -> "input keyevent 3"
+                AccessibilityService.GLOBAL_ACTION_RECENTS -> "input keyevent 187"
+                AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS -> "cmd statusbar expand-notifications"
+                AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS -> "cmd statusbar expand-settings"
+                AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT -> "input keyevent 120"
+                else -> null
+            }
+            val sh = WatchShizuku.shell
+            if (sh == null || cmd == null) toast(ctx, "Needs PlusKey's accessibility service or Shizuku on the watch")
+            else Thread { runCatching { sh.exec(cmd) } }.start()
         }
         fun start(i: Intent, fail: String) {
             runCatching { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure { toast(ctx, fail) }

@@ -100,6 +100,8 @@ data class WatchConfig(
     val longPressMs: Int = 450,
     val multiClickMs: Int = 350,
     val vibrate: Boolean = true,
+    /** Where button presses come from: [WatchInput]. */
+    val input: String = WatchInput.BOTH,
 ) {
     fun key(id: String) = keys.firstOrNull { it.id == id }
     fun binding(keyId: String, code: String) = bindings.firstOrNull { it.keyId == keyId && it.code == code }
@@ -126,4 +128,13 @@ object WatchCodes {
     val standard = listOf("S" to "Single press", "SS" to "Double press", "SSS" to "Triple press", "L" to "Long press", "SL" to "Short, then long")
     fun show(code: String) = code.map { if (it == 'L') "▬" else "•" }.joinToString(" ")
     fun label(code: String) = standard.firstOrNull { it.first == code }?.second ?: show(code)
+}
+
+/** Button input sources on the watch. */
+object WatchInput {
+    const val BOTH = "both"
+    const val SHIZUKU = "shizuku"
+    const val ACCESSIBILITY = "accessibility"
+    val all = listOf(SHIZUKU to "Shizuku only", ACCESSIBILITY to "Accessibility only", BOTH to "Both")
+    fun label(v: String) = all.firstOrNull { it.first == v }?.second ?: "Both"
 }

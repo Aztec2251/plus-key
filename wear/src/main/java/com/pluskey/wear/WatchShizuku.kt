@@ -83,7 +83,9 @@ object WatchShizuku {
         Shizuku.addRequestPermissionResultListener { _, _ -> main.post { refresh() } }
         // Tell the holder which buttons are mapped whenever the mapping changes.
         W.scope.launch {
-            W.store.state.map { c -> c.keys to c.bindings }.distinctUntilChanged().collect { sync() }
+            W.store.state.map { c -> Triple(c.keys, c.bindings, c.input) }.distinctUntilChanged().collect {
+                sync(); WatchKeyService.instance?.applyInput(); SelfUpdate.publishVersion(app)
+            }
         }
     }
 
@@ -125,6 +127,8 @@ object WatchShizuku {
 
     private fun pushTaken(s: IWatchShell) {
         val cfg = W.store.current
+        val mode = cfg.input
+        if (mode == com.pluskey.watch.WatchInput.ACCESSIBILITY) { s.setTaken(IntArray(0), IntArray(0), false); return }
         val mapped = if (!hold.value) emptyList()
             else cfg.keys.filter { k -> cfg.bindings.any { it.keyId == k.id && it.action.type != WatchActionType.NONE } }
         s.setTaken(mapped.map { it.scanCode }.filter { it != 0 }.toIntArray(),
@@ -132,7 +136,15 @@ object WatchShizuku {
     }
 
     /** One-line state for the phone's Watch page. */
-    fun summary(): String = when (state.value) {
+    fun summary(): String = when {
+        W.store.current.input == com.pluskey.watch.WatchInput.ACCESSIBILITY ->
+            if (WatchKeyService.instance != null) "accessibility only" else "accessibility only, but the watch's accessibility service is off"
+        W.store.current.input == com.pluskey.watch.WatchInput.SHIZUKU && state.value != State.READY ->
+            "Shizuku only, but " + shizukuSummary()
+        else -> shizukuSummary()
+    }
+
+    private fun shizukuSummary(): String = when (state.value) {
         State.READY -> if (hold.value) "held by PlusKey (Shizuku)" else "Shizuku connected, holding turned off"
         State.NEEDS_PERMISSION -> "Shizuku is running; allow PlusKey in it"
         State.CONNECTING -> "connecting to Shizuku"
@@ -141,7 +153,10 @@ object WatchShizuku {
     }
 
     private fun onKey(scan: Int, keyCode: Int, down: Boolean, held: Boolean) {
+        val mode = W.store.current.input
+        if (mode == com.pluskey.watch.WatchInput.ACCESSIBILITY) return
         WLog.add("shizuku: key $keyCode scan $scan ${if (down) "down" else "up"} (${if (held) "held" else "system also gets it"})")
+        if (!held && mode == com.pluskey.watch.WatchInput.SHIZUKU) { deliver(scan, keyCode, down, false); return }
         if (!held) {
             // The system still gets this press, and so may the accessibility service: only use it if that stays quiet.
             val t = SystemClock.uptimeMillis()
