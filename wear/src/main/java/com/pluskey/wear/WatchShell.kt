@@ -29,7 +29,18 @@ class WatchShell() : IWatchShell.Stub() {
         if (Build.VERSION.SDK_INT >= 28) runCatching { org.lsposed.hiddenapibypass.HiddenApiBypass.addHiddenApiExemptions("") }
     }
 
-    private class Dev(val path: String, val name: String, val stream: FileInputStream, val held: Boolean, val keymap: Map<Int, Int>)
+    private class Dev(
+        val path: String, val name: String, val stream: FileInputStream?, val keymap: Map<Int, Int>,
+        val wanted: Boolean, val pure: Boolean,
+    ) {
+        @Volatile var held = false
+        @Volatile var directWorks = false
+        var proc: java.lang.Process? = null
+        var lastCode = -1; var lastValue = -1; var lastAt = 0L
+    }
+
+    /** Devices PlusKey has read directly before (so it knows holding them is safe). */
+    private val directOk = java.util.Collections.synchronizedSet(HashSet<String>())
 
     @Volatile private var generation = 0
     private val devs = mutableListOf<Dev>()
@@ -93,7 +104,7 @@ class WatchShell() : IWatchShell.Stub() {
     @Synchronized
     override fun stop() {
         generation++
-        devs.forEach { runCatching { it.stream.close() } } // closing ends the grab
+        devs.forEach { d -> runCatching { d.stream?.close() }; runCatching { d.proc?.destroy() } } // closing ends the grab
         devs.clear()
         listener?.let { runCatching { it.asBinder().unlinkToDeath(death, 0) } }
         listener = null
@@ -108,12 +119,9 @@ class WatchShell() : IWatchShell.Stub() {
         val gen = generation
         val layouts = keyLayouts()
         val lines = mutableListOf<String>()
-        val evSize = if (Process.is64Bit()) 24 else 16
-        val typeOff = evSize - 8
 
         val infos = deviceInfo()
         if (infos.isEmpty()) lines += "No input devices found (getevent -p and /dev/input both empty)"
-        val noOpen = mutableListOf<String>()
         infos.forEach { info ->
             val label = "${info.path.substringAfterLast('/')} ${info.name}"
             if (info.keys.isEmpty()) { lines += "$label: no buttons"; return@forEach }
@@ -121,25 +129,29 @@ class WatchShell() : IWatchShell.Stub() {
             val pure = !info.axes
             val keymap = layouts[info.path] ?: layouts["*"] ?: emptyMap()
             val wanted = info.keys.any { c -> c in takenScans || (keymap[c] ?: 0).let { it != 0 && it in takenCodes } }
-            val stream = runCatching { FileInputStream(info.path) }.getOrElse { e ->
-                lines += "$label: can't open (${e.message}), watching with getevent"
-                noOpen += info.path
-                return@forEach
-            }
-            // Never hold a device whose keys we can't hand back (no key layout).
-            val held = pure && wanted && keymap.isNotEmpty() && grab(stream.fd)
-            val d = Dev(info.path, info.name, stream, held, keymap)
+            val stream = runCatching { FileInputStream(info.path) }.getOrNull()
+            val d = Dev(info.path, info.name, stream, keymap, wanted, pure)
             devs += d
+            // Two readers: PlusKey's own (needed to hold a button) and the system's cat tool (works where ours doesn't).
+            if (stream != null) thread(name = "keys-${info.path.substringAfterLast('/')}", isDaemon = true) {
+                readStream(d, gen, "direct", stream) { buf -> stream.read(buf) }
+            }
+            runCatching { ProcessBuilder("cat", info.path).start() }.getOrNull()?.let { p ->
+                d.proc = p
+                thread(name = "cat-${info.path.substringAfterLast('/')}", isDaemon = true) {
+                    readStream(d, gen, "cat", null) { buf -> p.inputStream.read(buf) }
+                }
+            }
+            if (info.path in directOk) tryHold(d)
             lines += "$label (keys ${info.keys.take(6).joinToString()}): " + when {
-                held -> "HELD"
-                !wanted -> "not needed"
+                d.held -> "HELD"
+                !wanted -> "watching"
                 !pure -> "watching only (shares the crown or screen)"
                 keymap.isEmpty() -> "watching only (no key layout)"
-                else -> "watching only (couldn't hold it)"
+                stream == null -> "watching only (can't open it directly)"
+                else -> "watching; held after its first press"
             }
-            thread(name = "keys-${info.path.substringAfterLast('/')}", isDaemon = true) { read(d, gen, evSize, typeOff) }
         }
-        if (noOpen.isNotEmpty()) getevent(noOpen, gen, layouts)
         log("buttons:\n" + lines.joinToString("\n"))
         return lines.joinToString("\n")
     }
@@ -178,30 +190,8 @@ class WatchShell() : IWatchShell.Stub() {
 
     private fun hexes(s: String) = s.trim().split(Regex("\\s+")).mapNotNull { it.trimEnd('*').toIntOrNull(16) }
 
-    /** Watches devices we can't open ourselves through getevent (can't hold them, but presses are seen). */
-    private fun getevent(paths: List<String>, gen: Int, layouts: Map<String, Map<Int, Int>>) {
-        val p = runCatching { ProcessBuilder(listOf("getevent", "-q") + paths).redirectErrorStream(true).start() }.getOrNull() ?: return
-        val re = Regex("""^(/dev/input/event\d+): ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{8})""")
-        thread(name = "getevent", isDaemon = true) {
-            runCatching {
-                p.inputStream.bufferedReader().forEachLine { line ->
-                    if (gen != generation) { p.destroy(); return@forEachLine }
-                    val m = re.find(line.trim()) ?: return@forEachLine
-                    val (dev, t, c, v) = m.destructured
-                    val code = c.toInt(16); val value = v.toLong(16).toInt()
-                    if (t.toInt(16) != 1 || value == 2 || code in 0x140..0x14f) return@forEachLine
-                    val km = layouts[dev] ?: layouts["*"] ?: emptyMap()
-                    onKey(Dev(dev, dev, FileInputStream(FileDescriptor()), false, km), code, value == 1)
-                }
-            }
-        }
-    }
-
-    @Volatile private var learnedSize = 0
-
     /** Event record size: 24 bytes for 64-bit readers, 16 for 32-bit; worked out from what the kernel actually sends. */
     private fun sizeFor(buf: ByteArray, n: Int, guess: Int): Int {
-        learnedSize.takeIf { it != 0 && n % it == 0 }?.let { return it }
         for (sz in listOf(guess, 24, 16).distinct()) {
             if (n % sz != 0) continue
             var ok = true
@@ -212,36 +202,55 @@ class WatchShell() : IWatchShell.Stub() {
             }
             // A batch ends with EV_SYN / SYN_REPORT (all zero).
             val last = n - sz
-            if (ok && u16(buf, last + sz - 8) == 0 && u16(buf, last + sz - 6) == 0) { learnedSize = sz; return sz }
+            if (ok && u16(buf, last + sz - 8) == 0 && u16(buf, last + sz - 6) == 0) return sz
         }
         return guess
     }
 
-    private fun read(d: Dev, gen: Int, evSize: Int, @Suppress("UNUSED_PARAMETER") typeOff: Int) {
+    /** Holds [d] if it's wanted and PlusKey's own reader has shown it works for it. */
+    private fun tryHold(d: Dev) {
+        if (d.held || !d.wanted || !d.pure || d.keymap.isEmpty() || d.stream == null) return
+        d.held = grab(d.stream.fd)
+        log(if (d.held) "${d.name}: HELD (only PlusKey gets its presses now)" else "${d.name}: couldn't hold it")
+    }
+
+    private fun readStream(d: Dev, gen: Int, via: String, stream: FileInputStream?, readInto: (ByteArray) -> Int) {
         val buf = ByteArray(1536) // a multiple of both record sizes
+        var size = 0
         var reads = 0
         try {
             while (gen == generation) {
-                val n = d.stream.read(buf)
-                if (n <= 0) { log("${d.name}: read ended ($n)", toApp = false); break }
-                val sz = sizeFor(buf, n, evSize)
-                if (reads++ < 6) log("${d.name}: got $n bytes, reading them as $sz-byte events", toApp = reads <= 3)
-                val off = sz - 8
+                val n = readInto(buf)
+                if (n <= 0) { log("${d.name}: $via read ended ($n)", toApp = false); break }
+                if (size == 0 || n % size != 0) size = sizeFor(buf, n, if (Process.is64Bit()) 24 else 16)
+                if (reads++ < 2) log("${d.name}: $via reader works ($n bytes)")
+                if (via == "direct" && !d.directWorks) { d.directWorks = true; directOk += d.path }
+                val off = size - 8
                 var o = 0
-                while (o + sz <= n) {
+                while (o + size <= n) {
                     val type = u16(buf, o + off)
                     val code = u16(buf, o + off + 2)
                     val value = i32(buf, o + off + 4)
-                    o += sz
+                    o += size
                     // EV_KEY, real presses only (no auto-repeat, no touch tool bits)
                     if (type != 1 || value == 2 || code in 0x140..0x14f) continue
-                    try { onKey(d, code, value == 1) } catch (e: Exception) { log("handling a press failed: $e") }
+                    // Once PlusKey's own reader works for a device, the cat copy is ignored; until then the two can
+                    // both report the same press, so a repeat from the other reader within 150 ms is dropped.
+                    if (via == "cat" && d.directWorks) continue
+                    val now = SystemClock.uptimeMillis()
+                    synchronized(d) {
+                        if (d.lastCode == code && d.lastValue == value && now - d.lastAt < 150) return@synchronized
+                        d.lastCode = code; d.lastValue = value; d.lastAt = now
+                        try { onKey(d, code, value == 1) } catch (e: Exception) { log("handling a press failed: $e") }
+                        // Start holding between presses, never in the middle of one.
+                        if (value == 0 && via == "direct") tryHold(d)
+                    }
                 }
             }
         } catch (e: Exception) {
-            if (gen == generation) log("${d.name}: reading stopped: $e")
+            if (gen == generation) log("${d.name}: $via reading stopped: $e")
         }
-        if (gen == generation && d.held) failsafe("stopped reading ${d.name}")
+        if (gen == generation && d.held && via == "direct") failsafe("stopped reading ${d.name}")
     }
 
     private fun onKey(d: Dev, scan: Int, down: Boolean) {
