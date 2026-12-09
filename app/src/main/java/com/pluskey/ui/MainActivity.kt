@@ -517,9 +517,9 @@ private fun KeyCard(key: KeyConfig) {
     var renaming by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
     Section(key.label) {
-        val mapped = Store.config.collectAsState().value.bindings.any { it.keyId == key.id }
+        val mapped = key.patterns || Store.config.collectAsState().value.bindings.any { it.keyId == key.id }
         Text(if (mapped) "Presses you leave on None keep doing what this button normally does."
-            else "New button: pick an action for at least one press to keep it. If you leave without one, it isn't saved.",
+            else "New button: pick an action for a press or turn on press patterns to keep it. Otherwise it isn't saved when you leave.",
             style = MaterialTheme.typography.bodySmall,
             color = if (mapped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
         KeyPresses(key)

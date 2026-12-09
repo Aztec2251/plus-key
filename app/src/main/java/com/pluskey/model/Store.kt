@@ -25,10 +25,10 @@ object Store {
         pruneEmptyKeys(null)
     }
 
-    /** Drops buttons (other than the Plus Key and [keep]) that nothing is mapped to: a new button is only kept once mapped. */
+    /** Drops buttons (other than the Plus Key and [keep]) with nothing mapped and press patterns off: a new button is kept once you set it up. */
     fun pruneEmptyKeys(keep: String?) {
         val c = current
-        val empty = c.keys.filter { k -> k.id != c.plusKeyId && k.id != keep && c.bindings.none { it.keyId == k.id } }.map { it.id }.toSet()
+        val empty = c.keys.filter { k -> k.id != c.plusKeyId && k.id != keep && !k.patterns && c.bindings.none { it.keyId == k.id } }.map { it.id }.toSet()
         if (empty.isNotEmpty()) update { it.copy(keys = it.keys.filterNot { k -> k.id in empty }) }
     }
 
