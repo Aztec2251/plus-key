@@ -68,6 +68,8 @@ class DropEgg(private val ctx: Context) {
         const val LAND = 4900f     // hits the floor
         const val SETTLE = 6000f   // standing upright
         const val END = 8200f
+        /** How much bigger the pill is once it has finished bouncing. */
+        const val GROW = 1.75f
 
         fun seg(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
         fun easeOut(x: Float) = 1f - (1f - x).pow(3)
@@ -104,7 +106,7 @@ class DropEgg(private val ctx: Context) {
 
         // Geometry, worked out once per screen size.
         private var forW = 0f; private var forH = 0f
-        private var u = 1f; private var pw = 0f; private var ph = 0f; private var rr = 0f; private var half = 0f
+        private var u = 1f; private var ru = 1f; private var pw = 0f; private var ph = 0f; private var rr = 0f; private var half = 0f
         private var keyY = 0f; private var lx = 0f; private var floor = 0f
         private val px = FloatArray(4); private val py = FloatArray(4)
         private val arc = FloatArray(61)
@@ -114,11 +116,13 @@ class DropEgg(private val ctx: Context) {
             if (w == forW && h == forH) return
             forW = w; forH = h
             // The pill is the logo: 24 × 44 icon units, outline 5.5, plus 11 wide.
-            u = minOf(w, h) * 0.28f / 44f
+            // Small while it rolls (so it turns over many times on the ramp); grows to full logo size as it bounces.
+            u = minOf(w, h) * 0.16f / 44f
+            ru = minOf(w, h) * 0.28f / 44f
             pw = 24f * u; ph = 44f * u; rr = pw / 2f; half = (ph - pw) / 2f
             keyY = h * KeyGlow.keyY()
             // It comes to rest standing up, centred, in the lower third.
-            lx = w / 2f; floor = h * 0.74f + ph / 2f
+            lx = w / 2f; floor = h * 0.74f + ph * GROW / 2f
             // The ramp: out from just under the key, steeply down, then flattening so the pill launches off the end.
             px[0] = 0f; py[0] = keyY + 0.04f * h
             px[1] = 0.16f * w; py[1] = keyY + 0.05f * h
@@ -192,14 +196,16 @@ class DropEgg(private val ctx: Context) {
                         q < 850f -> { val r = (q - 550f) / 300f; h * 0.02f * 4f * r * (1f - r) }
                         else -> 0f
                     }
-                    x = lx; y = floor - reach(th, 0f, -1f) - hop
+                    // Growing slowly to full size with each bounce.
+                    scale = 1f + (GROW - 1f) * eio(seg(t, LAND, SETTLE + 400f))
+                    x = lx; y = floor - reach(th, 0f, -1f) * scale - hop
                     // Sparks thrown up where it hits.
                     if (q < 500f) {
                         fill.shader = null; fill.color = alpha(0xFF6EB4FF.toInt(), 1f - q / 500f)
                         val tt = q / 1000f
                         for (i in 0 until 10) {
-                            val a = -Math.PI * (0.1 + 0.8 * rnd(i)); val sp = u * (60f + 60f * rnd(i + 5))
-                            c.drawCircle(lx + cos(a).toFloat() * sp * tt, floor + sin(a).toFloat() * sp * tt + u * 300f * tt * tt, u * 2.2f, fill)
+                            val a = -Math.PI * (0.1 + 0.8 * rnd(i)); val sp = ru * (60f + 60f * rnd(i + 5))
+                            c.drawCircle(lx + cos(a).toFloat() * sp * tt, floor + sin(a).toFloat() * sp * tt + ru * 300f * tt * tt, ru * 2.2f, fill)
                         }
                     }
                 }
@@ -207,9 +213,10 @@ class DropEgg(private val ctx: Context) {
             val out = seg(t, 7600f, END)
             // Its glow on the floor, tighter and brighter the closer it gets.
             if (t > FLY - 300f) {
-                val d = ((floor - (y + reach(th, 0f, -1f))) / (h * 0.3f)).coerceIn(0f, 1f)
+                val d = ((floor - (y + reach(th, 0f, -1f) * scale)) / (h * 0.3f)).coerceIn(0f, 1f)
                 fill.shader = null; fill.color = alpha(0xFF286EFF.toInt(), 0.35f * (1f - d) * (1f - out))
-                oval.set(lx - pw * (0.9f - 0.4f * d), floor + u * 3f - u * 4f, lx + pw * (0.9f - 0.4f * d), floor + u * 3f + u * 4f)
+                val sw = pw * scale * (0.9f - 0.4f * d)
+                oval.set(lx - sw, floor + ru * 3f - ru * 4f, lx + sw, floor + ru * 3f + ru * 4f)
                 c.drawOval(oval, fill)
             }
             // Standing: one bright pulse, a moment to admire it, then it fades.
@@ -223,11 +230,11 @@ class DropEgg(private val ctx: Context) {
             path.reset()
             for (i in 0..40) { val v = trim * i / 40f; if (i == 0) path.moveTo(bez(v, px), bez(v, py)) else path.lineTo(bez(v, px), bez(v, py)) }
             stroke.shader = null
-            stroke.maskFilter = BlurMaskFilter(u * 8f, BlurMaskFilter.Blur.NORMAL)
-            stroke.strokeWidth = u * 8f; stroke.color = alpha(0xFFDCEBFF.toInt(), 0.45f * a)
+            stroke.maskFilter = BlurMaskFilter(ru * 8f, BlurMaskFilter.Blur.NORMAL)
+            stroke.strokeWidth = ru * 8f; stroke.color = alpha(0xFFDCEBFF.toInt(), 0.45f * a)
             c.drawPath(path, stroke)
-            stroke.maskFilter = BlurMaskFilter(u * 1.5f, BlurMaskFilter.Blur.SOLID)
-            stroke.strokeWidth = u * 2.6f; stroke.color = alpha(0xFFFFFFFF.toInt(), a)
+            stroke.maskFilter = BlurMaskFilter(ru * 1.5f, BlurMaskFilter.Blur.SOLID)
+            stroke.strokeWidth = ru * 2.6f; stroke.color = alpha(0xFFFFFFFF.toInt(), a)
             c.drawPath(path, stroke)
             stroke.maskFilter = null
         }
