@@ -114,9 +114,9 @@ private enum class Page(val label: String, val icon: Int, val about: String = ""
     TOGGLES("Toggles", R.drawable.ic_t_power, main = true),
     FLOWS("Flows", R.drawable.ic_t_flow, main = true),
     PLUSKEY("Plus Key", R.drawable.ic_plus, main = true),
+    BATTERY("Battery", R.drawable.ic_t_charging, main = true),
     TERMINAL("Terminal", R.drawable.ic_terminal, main = true),
     SETTINGS("Settings", R.drawable.ic_t_settings, "Look, vibration, music, backup and tools"),
-    BATTERY("Battery", R.drawable.ic_t_charging, "Charging, idle saver, limits per app"),
     REFRESH("Refresh rate", R.drawable.ic_t_monitor, "60 Hz or high, per app and for system UI"),
 }
 
@@ -149,7 +149,14 @@ private fun Screen(tick: Int) {
                     IconButton({ page = lastMain }) { Icon(painterResource(R.drawable.ic_back), "Back") }
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(page.label, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text(page.label, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                // Settings and the rest live behind the menu in the top right.
+                val active = menu || !page.main
+                IconButton({ menu = !menu }) {
+                    val rot by animateFloatAsState(if (menu) 90f else 0f, label = "menu")
+                    Icon(painterResource(if (menu) R.drawable.ic_close else R.drawable.ic_menu), "Menu",
+                        Modifier.size(26.dp).rotate(rot), tint = if (active) MaterialTheme.colorScheme.primary else Color.White)
+                }
             }
             // The terminal shows its own shell status line instead.
             if (page != Page.TERMINAL) SetupCard(tick)
@@ -196,9 +203,9 @@ private fun Screen(tick: Int) {
         }
         AnimatedVisibility(
             menu,
-            Modifier.align(Alignment.BottomEnd).padding(start = 40.dp, end = 12.dp, bottom = 96.dp),
-            enter = fadeIn() + scaleIn(initialScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)),
-            exit = fadeOut() + scaleOut(targetScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)),
+            Modifier.align(Alignment.TopEnd).padding(start = 40.dp, end = 12.dp, top = 68.dp),
+            enter = fadeIn() + scaleIn(initialScale = 0.85f, transformOrigin = TransformOrigin(1f, 0f)),
+            exit = fadeOut() + scaleOut(targetScale = 0.85f, transformOrigin = TransformOrigin(1f, 0f)),
         ) {
             MoreMenu(page) { go(it) }
         }
@@ -209,7 +216,7 @@ private fun Screen(tick: Int) {
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Surface(
-                Modifier.weight(1f).height(68.dp).glass(RoundedCornerShape(50), Color(0xF20F0F14)),
+                Modifier.fillMaxWidth().height(68.dp).glass(RoundedCornerShape(50), Color(0xF20F0F14)),
                 shape = RoundedCornerShape(50),
                 color = Color.Transparent,
             ) {
@@ -217,23 +224,6 @@ private fun Screen(tick: Int) {
                     Page.entries.filter { it.main }.forEach { p ->
                         NavPill(p, p == page && !menu, Modifier.weight(1f)) { go(p) }
                     }
-                }
-            }
-            val active = menu || !page.main
-            Surface(
-                onClick = { menu = !menu },
-                modifier = Modifier.size(68.dp).glass(CircleShape,
-                    if (active) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f).compositeOver(Color(0xFF0F0F14)) else Color(0xF20F0F14)),
-                shape = CircleShape,
-                color = Color.Transparent,
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    val rot by animateFloatAsState(if (menu) 90f else 0f, label = "more")
-                    Icon(
-                        painterResource(if (menu) R.drawable.ic_close else R.drawable.ic_more),
-                        "More", Modifier.size(26.dp).rotate(rot),
-                        tint = if (active) MaterialTheme.colorScheme.primary else Color.White,
-                    )
                 }
             }
         }

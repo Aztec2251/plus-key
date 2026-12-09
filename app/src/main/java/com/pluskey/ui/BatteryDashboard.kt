@@ -268,7 +268,8 @@ fun BatteryDashboard() {
 
     val tick by BatteryTracker.tick.collectAsState()
     val (live, currents) = rememberLive()
-    val session by BatteryTracker.session.collectAsState()
+    val rawSession by BatteryTracker.session.collectAsState()
+    val session = remember(rawSession, tick) { BatteryTracker.settledNow(rawSession) }
     val history = remember(tick) { BatteryTracker.history() }
     val scope = rememberCoroutineScope()
     val eco by EcoMode.state.collectAsState()
@@ -464,7 +465,9 @@ private fun UseBlock(title: String, ms: Long, use: Int, mah: Int) {
 
 @Composable
 private fun SessionDetail() {
-    val s by BatteryTracker.session.collectAsState()
+    val raw by BatteryTracker.session.collectAsState()
+    val tick by BatteryTracker.tick.collectAsState()
+    val s = remember(raw, tick) { BatteryTracker.settledNow(raw) }
     val last by BatteryTracker.lastSession.collectAsState()
     DetailTitle(if (s.charging) "Charging session" else "Since you unplugged",
         "Started " + java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault()).format(java.util.Date(s.start)) +
@@ -495,7 +498,9 @@ private fun SessionDetail() {
 
 @Composable
 private fun RemainingDetail() {
-    val s by BatteryTracker.session.collectAsState()
+    val raw by BatteryTracker.session.collectAsState()
+    val tick by BatteryTracker.tick.collectAsState()
+    val s = remember(raw, tick) { BatteryTracker.settledNow(raw) }
     val (live, _) = rememberLive()
     DetailTitle(if (live.plugged) "Time to full" else "Time left", "Estimates from how you've used the phone since unplugging.")
     if (live.plugged) {
@@ -514,7 +519,7 @@ private fun RemainingDetail() {
     TwoUp({ m -> Tile("Screen off all the time", m) { Big(left(offR)); Small(rateText(offR)) } },
         { m ->
             Tile("Right now", m) {
-                val now = abs(live.mA) * 100.0 / BatteryTracker.fullMah()
+                val now = abs(live.mA) * 100.0 / BatteryTracker.counterFullMah()
                 Big(left(now)); Small("At ${abs(live.mA)} mA")
             }
         })
@@ -583,6 +588,15 @@ private fun HealthDetail() {
         SwitchRow("Current shows the wrong way round", cfg.battery.flipCurrent) { v ->
             Store.update { it.copy(battery = it.battery.copy(flipCurrent = v)) }
         }
+        val checked = BatteryTracker.calChecked()
+        val sc = BatteryTracker.currentScale()
+        Small(when {
+            checked < BatteryTracker.CAL_NEEDED -> "Checking the current reading against the charge counter while the screen is on: " +
+                "${(checked * 100 / BatteryTracker.CAL_NEEDED).toInt()}% done."
+            sc == 1.0 -> "Current reading checked against the charge counter: it's right as reported."
+            sc == 2.0 -> "Current reading checked against the charge counter: this phone reports half (one cell of a two-cell battery), so readings are doubled."
+            else -> "Current reading checked against the charge counter: readings are corrected ×%.2f.".format(sc)
+        })
     }
 }
 

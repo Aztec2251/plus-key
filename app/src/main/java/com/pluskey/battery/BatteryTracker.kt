@@ -121,6 +121,7 @@ object BatteryTracker {
         // Some phones report µA, some mA; and the sign varies, so it's taken from whether it's charging.
         val ma = (if (abs(raw) > 30_000) raw / 1000 else raw).let { abs(it) * if (charging) 1 else -1 }
             .let { if (Store.current.battery.flipCurrent) -it else it }
+            .let { (it * currentScale()).toInt() }
         var cc = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         cc = if (cc == Int.MIN_VALUE || cc <= 0) -1 else if (cc > 100_000) cc / 1000 else cc
         return Sample(
@@ -164,9 +165,11 @@ object BatteryTracker {
     private fun account(a: Sample, b: Sample) {
         var cur = session.value
         // Plugging in or unplugging starts a new session; the old one is kept as "last session".
-        if (a.plugged != b.plugged || cur.startLevel < 0) {
+        // Plugged in and charged while PlusKey wasn't watching (the level went up with no charger seen): new session too.
+        val missedCharge = !a.plugged && !b.plugged && b.level >= a.level + 3
+        if (a.plugged != b.plugged || cur.startLevel < 0 || missedCharge) {
             if (cur.charging) finishMeasuring(cur)
-            if (cur.startLevel >= 0 && cur.totalMs > 60_000) lastSession.value = cur
+            if (cur.startLevel >= 0 && cur.totalMs > 60_000) lastSession.value = settled(cur, a.level)
             cur = Session(start = b.t, startLevel = b.level, charging = b.plugged)
             session.value = cur
             return
@@ -176,9 +179,12 @@ object BatteryTracker {
         if (dt > 6 * 3600_000L) { session.value = cur; return } // a gap this long (PlusKey wasn't running) can't be split honestly
         val up = (b.up - a.up).coerceIn(0, dt)
         val dMah = if (a.charge > 0 && b.charge > 0) a.charge - b.charge else 0
-        val full = fullMah()
-        // Prefer the charge counter for finer steps; fall back to the 1% level.
+        // Prefer the charge counter for finer steps; fall back to the 1% level. The counter's mAh are turned into %
+        // with the counter's own idea of a full battery (mAh left ÷ % shown), so it always agrees with the % you see,
+        // whatever this phone's counter counts in.
+        val full = counterFullMah()
         val dUse = if (a.charge > 0 && b.charge > 0 && full > 0) dMah * 10_000 / full else (a.level - b.level) * 100
+        calibrate(a, b, dt, dMah)
         if (cur.charging) cur = measure(cur, a, b, dt)
         session.value = if (cur.charging) cur.copy(
             onMs = cur.onMs + if (a.screen) dt else 0, offMs = cur.offMs + if (!a.screen) dt else 0,
@@ -189,6 +195,23 @@ object BatteryTracker {
             sleepMs = cur.sleepMs + (dt - up), awakeMs = cur.awakeMs + up,
         )
     }
+
+    /**
+     * A session's figures made to match the battery % itself: the total used is exactly the drop in %
+     * since it started (so it can't drift from what you see), split between screen on and off in the
+     * proportion the readings measured. Before the first whole-% drop, the finer readings are shown as they are.
+     */
+    fun settled(s: Session, level: Int): Session {
+        if (s.charging || s.startLevel < 0 || s.totalUse <= 0) return s
+        val drop = (s.startLevel - level) * 100
+        if (drop < 100) return s
+        val k = drop.toDouble() / s.totalUse
+        val on = (s.onUse * k).toInt()
+        return s.copy(onUse = on, offUse = drop - on)
+    }
+
+    /** [settled] against the latest reading. */
+    fun settledNow(s: Session): Session = synchronized(this) { samples.lastOrNull() }?.let { settled(s, it.level) } ?: s
 
     fun resetSession() {
         val s = samples.lastOrNull() ?: return
@@ -228,6 +251,8 @@ object BatteryTracker {
         val mah = ((s.lastInteg - s.firstInteg) * 100 / steps).toInt()
         // Throw out anything wildly off (a phone reporting current in odd units, say).
         if (mah !in designMah() / 3..designMah() * 3 / 2) return
+        // And anything far from what the phone's own charge counter implies (a current reading still off).
+        phoneFigureMah()?.let { p -> if (abs(mah - p) > p * 0.35) return }
         measurements.value = (measurements.value + Measurement(System.currentTimeMillis(), mah, s.firstLevel, s.lastLevel)).takeLast(12)
         saveMeasurements()
     }
@@ -251,10 +276,67 @@ object BatteryTracker {
         return if (r.size < 3) null else r.sorted()[r.size / 2].toInt()
     }
 
-    private val measureFile get() = File(app.filesDir, "battery_capacity.json")
+    // v2: measurements from before the current reading was checked could be off by a whole factor; they're dropped.
+    private val measureFile get() = File(app.filesDir, "battery_capacity_v2.json")
     private fun saveMeasurements() = runCatching { measureFile.writeText(json.encodeToString(measurements.value)) }
 
     fun fullMah() = estimatedFullMah() ?: phoneFigureMah() ?: designMah()
+
+    /** Full battery in the charge counter's own mAh, for turning counter readings into %. */
+    fun counterFullMah(): Int {
+        val now = System.currentTimeMillis()
+        if (now - counterFullAt > 60_000 || counterFull <= 0) { counterFull = phoneFigureMah() ?: fullMah(); counterFullAt = now }
+        return counterFull
+    }
+    private var counterFull = 0
+    private var counterFullAt = 0L
+
+    /* ---------- checking the current reading ---------- */
+
+    /**
+     * Some phones report the current wrong by a fixed factor. Phones with a two-cell battery often report
+     * one cell's current, which is half. The charge counter is checked against the current added up over
+     * time, while the screen is on and readings are close together. Once enough has been compared, the ratio
+     * corrects every current reading (and so the capacity measured from it).
+     */
+    @Serializable
+    data class Cal(val counterMah: Double = 0.0, val currentMah: Double = 0.0)
+
+    @Volatile private var cal = Cal()
+    @Volatile private var scale = 1.0
+
+    fun currentScale() = scale
+
+    /** How much of the current reading has been checked against the charge counter so far (mAh), of [CAL_NEEDED]. */
+    fun calChecked() = cal.currentMah
+    const val CAL_NEEDED = 250.0
+
+    private fun calibrate(a: Sample, b: Sample, dt: Long, dMah: Int) {
+        if (a.plugged || b.plugged || !a.screen || !b.screen || a.charge <= 0 || b.charge <= 0) return
+        if (dt !in 10_000..120_000 || a.mA >= 0 || b.mA >= 0 || dMah < 0) return
+        // Undo the correction already applied, so this compares against what the phone actually reports.
+        val raw = (abs(a.mA) + abs(b.mA)) / 2.0 / scale * dt / 3_600_000.0
+        var c = Cal(cal.counterMah + dMah, cal.currentMah + raw)
+        // A long memory, but recent use counts most.
+        if (c.currentMah > 3000) c = Cal(c.counterMah / 2, c.currentMah / 2)
+        cal = c
+        scale = scaleFrom(c)
+        if (++calUnsaved >= 20) { calUnsaved = 0; runCatching { calFile.writeText(json.encodeToString(cal)) } }
+    }
+    private var calUnsaved = 0
+
+    private fun scaleFrom(c: Cal): Double {
+        if (c.currentMah < CAL_NEEDED) return 1.0
+        val r = c.counterMah / c.currentMah
+        return when {
+            r in 0.85..1.15 -> 1.0
+            r in 1.8..2.2 -> 2.0 // a two-cell battery reporting one cell
+            r in 0.45..0.55 -> 0.5
+            else -> r.coerceIn(0.4, 3.0)
+        }
+    }
+
+    private val calFile get() = File(app.filesDir, "battery_current_cal.json")
 
     /** Raw numbers from the battery chip, read through Shizuku (null fields: this phone doesn't share them). */
     data class Chip(val fullMah: Int?, val designMah: Int?, val cycles: Int?)
@@ -274,7 +356,8 @@ object BatteryTracker {
     fun rate(use: Int, ms: Long) = if (ms < 60_000) 0.0 else use / 100.0 / (ms / 3_600_000.0)
 
     /** Hours left at the session's mix of screen on and off; null if there's not enough to go on yet. */
-    fun hoursLeft(level: Int, s: Session = session.value): Double? {
+    fun hoursLeft(level: Int, s0: Session = session.value): Double? {
+        val s = settledNow(s0)
         val r = rate(s.totalUse, s.totalMs).takeIf { s.totalMs > 15 * 60_000 && it > 0.05 } ?: return null
         return level / r
     }
@@ -282,7 +365,7 @@ object BatteryTracker {
     /** Hours to full while charging, from the current. */
     fun hoursToFull(s: Sample): Double? {
         if (!s.plugged || s.mA <= 50) return null
-        val need = fullMah() * (100 - s.level) / 100.0
+        val need = counterFullMah() * (100 - s.level) / 100.0
         return need / s.mA
     }
 
@@ -340,7 +423,7 @@ object BatteryTracker {
             val from = h.lastOrNull { !it.screen && !it.plugged && s.real - it.real >= 30 * 60_000 } ?: return
             val stillOff = h.filter { it.real >= from.real }.all { !it.screen && !it.plugged }
             if (!stillOff) return
-            val used = if (from.charge > 0 && s.charge > 0) (from.charge - s.charge) * 100.0 / fullMah() else (from.level - s.level).toDouble()
+            val used = if (from.charge > 0 && s.charge > 0) (from.charge - s.charge) * 100.0 / counterFullMah() else (from.level - s.level).toDouble()
             val perH = used / ((s.real - from.real) / 3_600_000.0)
             if (perH * 10 >= c.drainAlert) {
                 drainAlerted = true
@@ -385,6 +468,8 @@ object BatteryTracker {
             for (k in samples.indices) samples[k] = samples[k].copy(real = samples[k].real - shift, up = samples[k].up - shift)
         }
         runCatching { measurements.value = json.decodeFromString(measureFile.readText()) }
+        runCatching { cal = json.decodeFromString(calFile.readText()); scale = scaleFrom(cal) }
+        runCatching { File(app.filesDir, "battery_capacity.json").delete() }
         runCatching {
             val (a, b) = json.decodeFromString<Pair<Session, Session?>>(sessionFile.readText())
             session.value = a; lastSession.value = b
