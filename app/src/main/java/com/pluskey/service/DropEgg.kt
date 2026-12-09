@@ -20,8 +20,8 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Hidden: Plus Key hold, hold, press. The key lights up, a drop of light swells out of it, falls to the
- * bottom of the screen, splashes, and the splash gathers itself into the app's logo. Not a setting, and nothing can be mapped over it.
+ * Hidden: Plus Key hold, hold, press. The key lights up, water gathers at its edge, a white ramp draws out,
+ * the drop slides down it and off, falls to the bottom of the screen, splashes, and the splash gathers itself into the app's logo. Not a setting, and nothing can be mapped over it.
  */
 class DropEgg(private val ctx: Context) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
@@ -61,7 +61,8 @@ class DropEgg(private val ctx: Context) {
     }
 
     private companion object {
-        const val END = 4400f
+        const val SPLASH = 3300f
+        const val END = 6050f
         const val TOP = 0xFF9AD2FF.toInt()
         const val MID = 0xFF2F86FF.toInt()
         const val DEEP = 0xFF1546C8.toInt()
@@ -69,7 +70,7 @@ class DropEgg(private val ctx: Context) {
         fun seg(t: Float, a: Float, b: Float) = ((t - a) / (b - a)).coerceIn(0f, 1f)
         fun easeOut(x: Float) = 1f - (1f - x).pow(3)
         fun easeIn(x: Float) = x * x
-        fun easeInOut(x: Float) = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
+        fun eio(x: Float) = if (x < 0.5f) 4f * x * x * x else 1f - (-2f * x + 2f).pow(3) / 2f
                 fun alpha(c: Int, a: Float) = (c and 0x00FFFFFF) or ((a.coerceIn(0f, 1f) * 255).toInt() shl 24)
     }
 
@@ -103,51 +104,74 @@ class DropEgg(private val ctx: Context) {
             val keyY = h * KeyGlow.keyY()
             val small = minOf(w, h)
             val r0 = small * 0.055f
-            // Bottom-centre of the screen, where the drop lands; the logo forms above it.
+            // Bottom-centre of the screen, where the drop lands; the logo forms in the lower third.
             val bx = w / 2f; val by = h - r0 * 2.2f
-            val lu = small * 0.42f / 44f; val lx = bx; val ly = h * 0.45f
-            val x0 = r0 * 2f
-            // The fall: out from the edge, swaying a little as it goes, speeding up downward.
-            fun fx(p: Float) = x0 + (bx - x0) * easeOut(p) + sin(p * 9f) * r0 * 0.25f * (1f - p)
-            fun fy(p: Float) = keyY + (by - keyY) * easeIn(p)
+            val lu = small * 0.42f / 44f; val lx = bx; val ly = h * 0.74f
+            // The ramp: a curve from just under the key, out and down, flattening at its end so the drop launches off it.
+            val px = floatArrayOf(0f, 0.10f * w, 0.13f * w, 0.32f * w)
+            val py = floatArrayOf(keyY + r0, keyY + r0 + 0.015f * h, keyY + 0.15f * h, keyY + 0.19f * h)
+            fun bez(u: Float, q: FloatArray): Float { val v = 1f - u; return v * v * v * q[0] + 3 * v * v * u * q[1] + 3 * v * u * u * q[2] + u * u * u * q[3] }
+            fun tan(u: Float, q: FloatArray): Float { val v = 1f - u; return 3 * v * v * (q[1] - q[0]) + 6 * v * u * (q[2] - q[1]) + 3 * u * u * (q[3] - q[2]) }
+            // Where the drop's centre sits on the ramp: one radius above the line.
+            fun restX(u: Float): Float { val tx = tan(u, px); val ty = tan(u, py); return bez(u, px) + ty / kotlin.math.hypot(tx, ty) * r0 }
+            fun restY(u: Float): Float { val tx = tan(u, px); val ty = tan(u, py); return bez(u, py) - tx / kotlin.math.hypot(tx, ty) * r0 }
+            val ex = restX(1f); val ey = restY(1f)
+            // Off the end of the ramp and down to the middle, speeding up.
+            fun fx(p: Float) = ex + (bx - ex) * p
+            fun fy(p: Float) = ey + (by - ey) * (0.15f * p + 0.85f * p * p)
+            val tilt = -90f + 14f
 
-            // 1. The key lights up, and stays lit while the drop forms.
-            KeyGlow.paint(c, w, h, easeOut(seg(t, 0f, 450f)) * (1f - seg(t, 1000f, 1600f)), look)
+            // 1. The key lights up, and stays lit while the water gathers.
+            KeyGlow.paint(c, w, h, easeOut(seg(t, 0f, 500f)) * (1f - seg(t, 2000f, 2700f)), look)
 
-            // 2. A drop swells out of the edge, tip still touching the key, quivering as it fills.
-            if (t in 250f..1000f) {
-                val p = easeInOut(seg(t, 250f, 1000f))
-                val r = r0 * (0.25f + 0.75f * p)
-                drop(c, r * (0.4f + 1.6f * p), keyY, r, 1.2f + 1.4f * p, -90f, 0.08f * sin(t / 40f) * p)
+            // 2. The ramp draws itself out from the key in glowing white, then fades once the drop has gone.
+            ramp(c, eio(seg(t, 1100f, 1800f)), 1f - seg(t, 2700f, 3300f), r0, px, py, ::bez)
+
+            // 3. Water gathers at the edge, slowly swelling and quivering, settling onto the ramp's start.
+            if (t in 200f..2000f) {
+                val p = easeOut(seg(t, 200f, 1900f))
+                val r = r0 * (0.2f + 0.8f * p)
+                val sway = sin(t / 55f) * 0.06f * p + sin(t / 23f) * 0.02f * p
+                drop(c, r * (0.3f + 0.7f * p), keyY + (restY(0f) - keyY) * p, r, 1.2f + 0.8f * p,
+                    -90f + 14f * seg(t, 1700f, 2000f), sway)
             }
 
-            // 3. It lets go and falls, wobbling like real water, tip trailing behind.
-            if (t in 1000f..1650f) {
-                val p = seg(t, 1000f, 1650f)
+            // 4. It slides down the ramp, picking up speed, tip trailing...
+            if (t in 2000f..2650f) {
+                val p = seg(t, 2000f, 2650f); val u = easeIn(p)
+                val along = Math.toDegrees(atan2(-tan(u, px), tan(u, py)).toDouble()).toFloat()
+                drop(c, restX(u), restY(u), r0, 2f + 0.6f * p, tilt + (along - tilt) * easeOut(seg(t, 2000f, 2250f)),
+                    0.06f * sin((t - 2000f) / 40f))
+            }
+
+            // 5. ...and drops off the end, wobbling like real water, down to the middle.
+            if (t in 2650f..SPLASH) {
+                val p = seg(t, 2650f, SPLASH)
                 val q = (p + 0.01f).coerceAtMost(1f)
                 val ang = Math.toDegrees(atan2(-(fx(q) - fx(p)), fy(q) - fy(p)).toDouble()).toFloat()
-                drop(c, fx(p), fy(p), r0, 2f + 0.8f * p, ang, 0.13f * sin((t - 1000f) / 38f) * (1f - p * 0.4f))
+                drop(c, fx(p), fy(p), r0, 2.4f + 0.4f * p, ang, 0.13f * sin((t - 2650f) / 38f) * (1f - p * 0.4f))
             }
             // Little droplets shaken off its tail, dropping away and fading.
             for (j in 0 until 7) {
-                val te = 1080f + 80f * j; val age = t - te
-                if (age < 0f || age > 450f) continue
-                val p = (seg(te, 1000f, 1650f) - 0.04f).coerceAtLeast(0f)
+                val te = 2700f + 80f * j; val age = t - te
+                if (age < 0f || age > 450f || te > SPLASH - 50f) continue
+                val p = (seg(te, 2650f, SPLASH) - 0.04f).coerceAtLeast(0f)
                 val q = age / 450f
                 fill.shader = null; fill.color = alpha(0xFF6EB4FF.toInt(), 1f - q)
                 c.drawCircle(fx(p) + (rnd(j) - 0.5f) * r0 * 0.8f * q, fy(p) + r0 * 0.6f * q + r0 * 2f * q * q,
                     r0 * (0.22f - 0.1f * q) * (0.7f + 0.6f * rnd(j + 9)), fill)
             }
 
-            // 4. It lands: a ripple spreads and the puddle sinks away...
-            if (t in 1650f..2400f) {
-                val p = seg(t, 1650f, 2400f); val e = easeOut(p)
+            val s = SPLASH
+            // 6. It lands: a ripple spreads and the puddle sinks away...
+            if (t in s..s + 750f) {
+                val p = seg(t, s, s + 750f); val e = easeOut(p)
                 stroke.shader = null; stroke.maskFilter = null; stroke.strokeWidth = small * 0.008f
                 stroke.color = alpha(0xFF78BEFF.toInt(), 0.8f * (1f - p))
                 oval.set(bx - r0 * (1f + 5f * e), by + r0 * 0.6f - r0 * (0.3f + 1.2f * e),
                     bx + r0 * (1f + 5f * e), by + r0 * 0.6f + r0 * (0.3f + 1.2f * e))
                 c.drawOval(oval, stroke)
-                val pu = 1f - easeOut(seg(t, 1650f, 1900f))
+                val pu = 1f - easeOut(seg(t, s, s + 250f))
                 if (pu > 0f) {
                     fill.shader = null; fill.color = alpha(MID, pu)
                     val ph = r0 * 0.45f * pu + 2f
@@ -156,19 +180,19 @@ class DropEgg(private val ctx: Context) {
                 }
             }
 
-            // 5. ...while the splash flies up, and each droplet is pulled into place along the logo's outline and plus.
-            if (t in 1650f..3250f) {
+            // 7. ...while the splash flies up, and each droplet is pulled into place along the logo's outline and plus.
+            if (t in s..s + 1600f) {
                 if (targets.isEmpty() || targetsFor != lu) buildTargets(lu)
-                val fade = 1f - seg(t, 2950f, 3250f)
-                val tt = minOf(t - 1650f, 700f) / 1000f
+                val fade = 1f - seg(t, s + 1300f, s + 1600f)
+                val tt = minOf(t - s, 700f) / 1000f
                 fill.shader = null
                 for (i in 0 until targets.size / 2) {
                     val a = -Math.PI * (0.1 + 0.8 * rnd(i))
                     val sp = r0 * (10f + 12f * rnd(i + 50))
                     var x = bx + cos(a).toFloat() * sp * tt
                     var y = by + sin(a).toFloat() * sp * tt * 1.5f + r0 * 18f * tt * tt
-                    val s0 = 1950f + 400f * rnd(i + 99)
-                    val m = easeInOut(seg(t, s0, s0 + 650f))
+                    val s0 = s + 300f + 400f * rnd(i + 99)
+                    val m = eio(seg(t, s0, s0 + 650f))
                     x += (lx + targets[i * 2] - x) * m; y += (ly + targets[i * 2 + 1] - y) * m
                     val r = r0 * (0.16f + 0.12f * rnd(i + 7))
                     fill.color = alpha(0xFF3C8CFF.toInt(), 0.35f * fade); c.drawCircle(x, y, r * 2f, fill)
@@ -177,11 +201,26 @@ class DropEgg(private val ctx: Context) {
                 }
             }
 
-            // 6. The logo, in glowing blue water, pulses once, holds, then fades away.
-            if (t >= 2750f) {
-                val out = seg(t, 3900f, END)
-                logo(c, lx, ly, lu, seg(t, 2750f, 3150f) * (1f - out), 1f + 0.6f * sin((t - 3100f) / 200f) * seg(t, 3100f, 3300f))
+            // 8. The logo, in glowing blue water, pulses once, holds, then fades away.
+            if (t >= s + 1100f) {
+                val out = seg(t, s + 2250f, END)
+                logo(c, lx, ly, lu, seg(t, s + 1100f, s + 1500f) * (1f - out), 1f + 0.6f * sin((t - s - 1450f) / 200f) * seg(t, s + 1450f, s + 1650f))
             }
+        }
+
+        /** The white ramp, drawn from its start up to [trim] (0..1) of its length: a soft glow, then a crisp line. */
+        private fun ramp(c: Canvas, trim: Float, a: Float, r0: Float, px: FloatArray, py: FloatArray, bez: (Float, FloatArray) -> Float) {
+            if (trim <= 0f || a <= 0f) return
+            path.reset()
+            for (i in 0..40) { val u = trim * i / 40f; if (i == 0) path.moveTo(bez(u, px), bez(u, py)) else path.lineTo(bez(u, px), bez(u, py)) }
+            stroke.shader = null
+            stroke.maskFilter = BlurMaskFilter(r0 * 0.6f, BlurMaskFilter.Blur.NORMAL)
+            stroke.strokeWidth = r0 * 0.5f; stroke.color = alpha(0xFFDCEBFF.toInt(), 0.45f * a)
+            c.drawPath(path, stroke)
+            stroke.maskFilter = BlurMaskFilter(r0 * 0.12f, BlurMaskFilter.Blur.SOLID)
+            stroke.strokeWidth = r0 * 0.16f; stroke.color = alpha(0xFFFFFFFF.toInt(), a)
+            c.drawPath(path, stroke)
+            stroke.maskFilter = null
         }
 
         /** Points along the logo (relative to its centre): its rounded outline, then the plus. */
