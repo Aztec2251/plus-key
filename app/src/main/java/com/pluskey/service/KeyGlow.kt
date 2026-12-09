@@ -182,6 +182,22 @@ half4 main(float2 xy) {
 
     private class GlowView(ctx: Context) : View(ctx) {
         var level = 0f
-        override fun onDraw(canvas: Canvas) = paint(canvas, width.toFloat(), height.toFloat(), level, draft ?: Store.current.look)
+        override fun onDraw(canvas: Canvas) {
+            // The key is on the phone's edge, not the screen's: when the screen is turned, turn the drawing back
+            // so the light stays on the same physical edge (drawn in the phone's upright coordinates).
+            val w = width.toFloat(); val h = height.toFloat()
+            val look = draft ?: Store.current.look
+            when (display?.rotation ?: android.view.Surface.ROTATION_0) {
+                android.view.Surface.ROTATION_90 -> { canvas.translate(0f, h); canvas.rotate(-90f); paint(canvas, h, w, level, look) }
+                android.view.Surface.ROTATION_270 -> { canvas.translate(w, 0f); canvas.rotate(90f); paint(canvas, h, w, level, look) }
+                android.view.Surface.ROTATION_180 -> { canvas.translate(w, h); canvas.rotate(180f); paint(canvas, w, h, level, look) }
+                else -> paint(canvas, w, h, level, look)
+            }
+        }
+
+        override fun onConfigurationChanged(newConfig: android.content.res.Configuration?) {
+            super.onConfigurationChanged(newConfig)
+            invalidate()
+        }
     }
 }

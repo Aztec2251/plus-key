@@ -201,9 +201,12 @@ private fun WatchKeyRules(keyId: String) {
     }
 
     IconSection(R.drawable.ic_t_watch, k.label) {
-        if (k.needsShizuku && wv?.buttons?.startsWith("held") != true) Text(
-            "The watch never lets apps see this button, so nothing here runs yet. Start Shizuku on the watch and allow " +
-                "PlusKey (watch: PlusKey → Settings → Shizuku); then this button works and stops doing its own job.",
+        val b0 = wv?.buttons ?: ""
+        if (k.needsShizuku && !b0.startsWith("held")) Text(
+            if (b0.contains("holding turned off"))
+                "Holding is turned off on the watch, so this button also does its own job. Turn it back on: watch → PlusKey → Settings → Hold buttons."
+            else "The watch only shows apps this button going down, so its own action still runs and long presses can't be told apart. " +
+                "Start Shizuku on the watch and allow PlusKey (watch: PlusKey → Settings → Shizuku) to take it over fully.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
         WatchCodes.standard.forEach { (code, label) ->
             val b = cfg.binding(keyId, code)

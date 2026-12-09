@@ -197,25 +197,51 @@ class WatchShell() : IWatchShell.Stub() {
         }
     }
 
-    private fun read(d: Dev, gen: Int, evSize: Int, typeOff: Int) {
-        val buf = ByteArray(evSize * 32)
+    @Volatile private var learnedSize = 0
+
+    /** Event record size: 24 bytes for 64-bit readers, 16 for 32-bit; worked out from what the kernel actually sends. */
+    private fun sizeFor(buf: ByteArray, n: Int, guess: Int): Int {
+        learnedSize.takeIf { it != 0 && n % it == 0 }?.let { return it }
+        for (sz in listOf(guess, 24, 16).distinct()) {
+            if (n % sz != 0) continue
+            var ok = true
+            var o = 0
+            while (o < n) {
+                if (u16(buf, o + sz - 8) > 0x1f) { ok = false; break }
+                o += sz
+            }
+            // A batch ends with EV_SYN / SYN_REPORT (all zero).
+            val last = n - sz
+            if (ok && u16(buf, last + sz - 8) == 0 && u16(buf, last + sz - 6) == 0) { learnedSize = sz; return sz }
+        }
+        return guess
+    }
+
+    private fun read(d: Dev, gen: Int, evSize: Int, @Suppress("UNUSED_PARAMETER") typeOff: Int) {
+        val buf = ByteArray(1536) // a multiple of both record sizes
+        var reads = 0
         try {
             while (gen == generation) {
                 val n = d.stream.read(buf)
-                if (n <= 0) break
+                if (n <= 0) { log("${d.name}: read ended ($n)", toApp = false); break }
+                val sz = sizeFor(buf, n, evSize)
+                if (reads++ < 6) log("${d.name}: got $n bytes, reading them as $sz-byte events", toApp = reads <= 3)
+                val off = sz - 8
                 var o = 0
-                while (o + evSize <= n) {
-                    val type = u16(buf, o + typeOff)
-                    val code = u16(buf, o + typeOff + 2)
-                    val value = i32(buf, o + typeOff + 4)
-                    o += evSize
+                while (o + sz <= n) {
+                    val type = u16(buf, o + off)
+                    val code = u16(buf, o + off + 2)
+                    val value = i32(buf, o + off + 4)
+                    o += sz
                     // EV_KEY, real presses only (no auto-repeat, no touch tool bits)
                     if (type != 1 || value == 2 || code in 0x140..0x14f) continue
-                    onKey(d, code, value == 1)
+                    try { onKey(d, code, value == 1) } catch (e: Exception) { log("handling a press failed: $e") }
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (gen == generation) log("${d.name}: reading stopped: $e")
         }
+        if (gen == generation && d.held) failsafe("stopped reading ${d.name}")
     }
 
     private fun onKey(d: Dev, scan: Int, down: Boolean) {
