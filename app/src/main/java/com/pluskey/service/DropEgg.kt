@@ -62,14 +62,14 @@ class DropEgg(private val ctx: Context) {
     }
 
     private companion object {
-        const val POP = 1500f      // pill starts popping out of the edge
-        const val OUT_END = 2100f  // fully out of the edge, starts dropping
-        const val ON_RAMP = 2450f  // lands on the ramp
-        const val ROLL = 2650f     // starts rolling down the ramp
-        const val FLY = 4650f      // leaves the end of the ramp
-        const val LAND = 5450f     // hits the floor
-        const val SETTLE = 6550f   // standing upright
-        const val END = 8750f
+        const val POP = 1200f      // pill starts popping out of the edge
+        const val OUT_END = 3000f  // fully out of the edge, starts dropping
+        const val ON_RAMP = 3350f  // lands on the ramp
+        const val ROLL = 3550f     // starts rolling down the ramp
+        const val FLY = 5550f      // leaves the end of the ramp
+        const val LAND = 6350f     // hits the floor
+        const val SETTLE = 7450f   // standing upright
+        const val END = 9650f
         /** Steps along the ramp for measuring distance on it. */
         const val N = 200
         /** How much bigger the pill is once it has finished bouncing. */
@@ -232,9 +232,9 @@ class DropEgg(private val ctx: Context) {
             setup(w, h)
 
             // The key lights up, and stays lit until the pill is on its way.
-            KeyGlow.paint(c, w, h, easeOut(seg(t, 0f, 700f)) * (1f - seg(t, 2600f, 3400f)), look)
+            KeyGlow.paint(c, w, h, easeOut(seg(t, 0f, 700f)) * (1f - seg(t, 3300f, 4100f)), look)
             // The ramp draws itself out from the key in glowing white, and fades once the pill has landed.
-            ramp(c, eio(seg(t, 700f, 1700f)), 1f - seg(t, 5550f, 6350f))
+            ramp(c, eio(seg(t, 700f, 1700f)), 1f - seg(t, 6450f, 7250f))
             if (t < POP) return
 
             val th = theta(t)
@@ -244,7 +244,7 @@ class DropEgg(private val ctx: Context) {
                     // Slides straight out of the edge where the light is, lying flat; then drops onto the ramp
                     // below, tipping to its slope, with a small bounce, before it starts to roll.
                     pose(0f)
-                    val out = easeOut(seg(t, POP, OUT_END))
+                    val out = eio(seg(t, POP, OUT_END)) // a slow, steady slide
                     x = -ph / 2f + (poseX + ph / 2f) * out
                     val drop = easeIn(seg(t, OUT_END, ON_RAMP))
                     val bounce = sin(seg(t, ON_RAMP, ROLL) * Math.PI.toFloat()) * rr * 0.35f
