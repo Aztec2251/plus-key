@@ -74,10 +74,10 @@ fun WatchScreen() {
 
     WatchUpdateCard()
 
-    IconSection(R.drawable.ic_t_keyboard, "Buttons") {
-        if (cfg.keys.isEmpty()) Hint("No buttons yet. Learn one: PlusKey opens a screen on the watch, then you press the button there.")
-        cfg.keys.forEach { k -> WatchKeyRules(k.id) }
-        if (cfg.keys.isNotEmpty()) Hint("Tap a press to change what it does.")
+    cfg.keys.forEach { k -> WatchKeyRules(k.id) }
+    IconSection(R.drawable.ic_t_keyboard, "Watch buttons") {
+        Hint(if (cfg.keys.isEmpty()) "No buttons yet. Learn one: PlusKey opens a screen on the watch, then you press the button there."
+            else "Learn another button to map it too.")
         Button({
             scope.launch { note = if (PhoneWatch.learn()) "Press the button on your watch now" else "Watch isn't connected" }
         }, Modifier.fillMaxWidth()) { Text("Learn a button on the watch") }
@@ -145,66 +145,72 @@ private fun watchHint(t: WatchActionType): String = when (t) {
     else -> ""
 }
 
-/** The press pattern as dots and dashes in a small pill. */
+/** Button showing a watch action, styled like the Plus Key's action buttons. */
 @Composable
-private fun PressPill(code: String) = Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
-    Text(WatchCodes.show(code), Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSecondaryContainer, maxLines = 1)
+private fun WatchActionButton(a: WatchAction?, modifier: Modifier, onClick: () -> Unit) =
+    OutlinedButton(onClick, modifier) {
+        Text(a?.takeIf { it.type != WatchActionType.NONE }?.title() ?: "Nothing", maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    }
+
+/** Vibration on/off for one press (dim = follows the general setting). */
+@Composable
+private fun WatchVibe(b: WatchBinding, general: Boolean, onSet: (Boolean?) -> Unit) {
+    val on = b.vibrate ?: general
+    IconButton({ onSet((!on).takeIf { it != general }) }) {
+        Icon(androidx.compose.ui.res.painterResource(if (on) R.drawable.ic_t_vibration else R.drawable.ic_t_vibration_x),
+            if (on) "Vibrates" else "Doesn't vibrate", Modifier.size(20.dp),
+            tint = if (b.vibrate != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
-/** One watch button: each press and pattern, with what it does. */
+/** One watch button, laid out like the Plus Key card: each press, its action and its vibration. */
 @Composable
 private fun WatchKeyRules(keyId: String) {
     val scope = rememberCoroutineScope()
     val cfg by PhoneWatch.store.state.collectAsState()
+    val wv by PhoneWatch.watchVersion.collectAsState()
     val k = cfg.key(keyId) ?: return
     var picking by remember { mutableStateOf<String?>(null) }
     var building by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
 
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-        Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-            Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(k.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    val n = cfg.bindings.count { it.keyId == keyId }
-                    Hint(if (n == 0) "Nothing set yet" else "$n ${if (n == 1) "press" else "presses"} set")
-                }
-                Box {
-                    IconButton({ menu = true }) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_dots), "More") }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("Add a pattern") }, { menu = false; building = true })
-                        DropdownMenuItem({ Text("Rename") }, { menu = false; renaming = true })
-                        DropdownMenuItem({ Text("Remove this button") }, {
-                            menu = false
-                            editWatch(scope) { c -> c.copy(keys = c.keys - k, bindings = c.bindings.filterNot { it.keyId == keyId }) }
-                        })
-                    }
-                }
+    fun setVibe(b: WatchBinding, v: Boolean?) = editWatch(scope) { c ->
+        c.copy(bindings = c.bindings.map { if (it.id == b.id) it.copy(vibrate = v) else it })
+    }
+
+    IconSection(R.drawable.ic_t_watch, k.label) {
+        if (k.needsShizuku && wv?.buttons?.startsWith("held") != true) Text(
+            "The watch never lets apps see this button, so nothing here runs yet. Start Shizuku on the watch and allow " +
+                "PlusKey (watch: PlusKey → Settings → Shizuku); then this button works and stops doing its own job.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        WatchCodes.standard.forEach { (code, label) ->
+            val b = cfg.binding(keyId, code)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, Modifier.width(100.dp), style = MaterialTheme.typography.bodyMedium)
+                WatchActionButton(b?.action, Modifier.weight(1f)) { picking = code }
+                if (b != null) WatchVibe(b, cfg.vibrate) { setVibe(b, it) } else Spacer(Modifier.width(48.dp))
             }
-            val patterns = cfg.bindings.filter { it.keyId == keyId && WatchCodes.standard.none { s -> s.first == it.code } }.map { it.code }
-            (WatchCodes.standard.map { it.first } + patterns).forEach { code ->
-                val b = cfg.binding(keyId, code)
-                val set = b != null && b.action.type != WatchActionType.NONE
-                Row(
-                    Modifier.fillMaxWidth().clickable { picking = code }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(WatchCodes.standard.firstOrNull { it.first == code }?.second ?: "Pattern",
-                                style = MaterialTheme.typography.bodyLarge)
-                            PressPill(code)
-                        }
-                        Text(if (set) b!!.action.title() else "Not set",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (set) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                    }
-                    if (set) Icon(androidx.compose.ui.res.painterResource(watchIcon(b!!.action.type)), null,
-                        Modifier.size(22.dp), tint = MaterialTheme.colorScheme.primary)
-                }
+        }
+
+        val mine = cfg.bindings.filter { it.keyId == keyId && WatchCodes.standard.none { s -> s.first == it.code } }
+        Text("Your patterns", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
+        if (mine.isEmpty()) Hint("None yet. Add one and pick its shorts and longs.")
+        mine.forEach { b ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(WatchCodes.show(b.code), Modifier.width(100.dp), style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                WatchActionButton(b.action, Modifier.weight(1f)) { picking = b.code }
+                WatchVibe(b, cfg.vibrate) { setVibe(b, it) }
+                TextButton({ editWatch(scope) { c -> c.copy(bindings = c.bindings.filterNot { it.id == b.id }) } },
+                    contentPadding = PaddingValues(0.dp), modifier = Modifier.width(34.dp)) { Text("✕") }
+            }
+        }
+        OutlinedButton({ building = true }, Modifier.fillMaxWidth()) { Text("Add a pattern") }
+        Row {
+            TextButton({ renaming = true }) { Text("Rename") }
+            Spacer(Modifier.weight(1f))
+            TextButton({ editWatch(scope) { c -> c.copy(keys = c.keys - k, bindings = c.bindings.filterNot { it.keyId == keyId }) } }) {
+                Text("Remove button", color = MaterialTheme.colorScheme.error)
             }
         }
     }
@@ -213,8 +219,10 @@ private fun WatchKeyRules(keyId: String) {
         WatchActionPicker(true, onDismiss = { picking = null }) { a ->
             picking = null
             editWatch(scope) { c ->
+                val old = c.bindings.firstOrNull { it.keyId == keyId && it.code == code }
                 val rest = c.bindings.filterNot { it.keyId == keyId && it.code == code }
-                c.copy(bindings = if (a == null || a.type == WatchActionType.NONE) rest else rest + WatchBinding(keyId = keyId, code = code, action = a))
+                c.copy(bindings = if (a == null || a.type == WatchActionType.NONE) rest
+                    else rest + WatchBinding(keyId = keyId, code = code, action = a, vibrate = old?.vibrate))
             }
         }
     }

@@ -39,7 +39,7 @@ object WatchShizuku {
     fun sawByAccessibility(scan: Int) { a11ySeen[scan] = SystemClock.uptimeMillis() }
 
     private val engine by lazy {
-        WatchEngine({ a -> buzz(); WatchActions.run(app, a) }, { buzz(true) }, replay = ::replay)
+        WatchEngine({ a, v -> if (v) buzz(force = true); WatchActions.run(app, a) }, { buzz(true) }, replay = ::replay)
     }
 
     private val args by lazy {
@@ -165,8 +165,8 @@ object WatchShizuku {
         }.start()
     }
 
-    private fun buzz(light: Boolean = false) {
-        if (!W.store.current.vibrate) return
+    private fun buzz(light: Boolean = false, force: Boolean = false) {
+        if (!force && !W.store.current.vibrate) return
         runCatching {
             app.getSystemService(android.os.Vibrator::class.java).vibrate(
                 android.os.VibrationEffect.createPredefined(

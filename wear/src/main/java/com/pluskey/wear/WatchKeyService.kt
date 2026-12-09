@@ -29,7 +29,7 @@ class WatchKeyService : AccessibilityService() {
         @Volatile var instance: WatchKeyService? = null
     }
 
-    private val engine = WatchEngine({ a -> buzz(); WatchActions.run(this, a) }, { buzz(light = true) }, WatchShizuku::replay)
+    private val engine = WatchEngine({ a, v -> if (v) buzz(force = true); WatchActions.run(this, a) }, { buzz(light = true) }, WatchShizuku::replay)
 
     override fun onServiceConnected() { instance = this }
     override fun onDestroy() { instance = null; super.onDestroy() }
@@ -44,8 +44,8 @@ class WatchKeyService : AccessibilityService() {
         return engine.onKeyEvent(event)
     }
 
-    private fun buzz(light: Boolean = false) {
-        if (!W.store.current.vibrate) return
+    private fun buzz(light: Boolean = false, force: Boolean = false) {
+        if (!force && !W.store.current.vibrate) return
         runCatching {
             getSystemService(Vibrator::class.java).vibrate(
                 VibrationEffect.createPredefined(if (light) VibrationEffect.EFFECT_TICK else VibrationEffect.EFFECT_CLICK))

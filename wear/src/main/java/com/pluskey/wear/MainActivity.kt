@@ -146,6 +146,12 @@ private fun App() {
             val patterns = cfg.bindings.filter { it.keyId == id && WatchCodes.standard.none { s -> s.first == it.code } }
             Screen {
                 item { ListHeader { Text(k.label) } }
+                if (k.needsShizuku) item {
+                    val st by WatchShizuku.state.collectAsState()
+                    if (st != WatchShizuku.State.READY) Nav("Needs Shizuku", "The watch hides this button from apps. Tap to set up.") {
+                        nav.navigate("settings")
+                    }
+                }
                 items(WatchCodes.standard) { (code, label) ->
                     Nav(label, cfg.binding(id, code)?.action?.title() ?: "Nothing") { nav.navigate("pick/rule_${id}_$code") }
                 }

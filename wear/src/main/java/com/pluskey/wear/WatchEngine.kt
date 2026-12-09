@@ -15,7 +15,8 @@ import com.pluskey.watch.WatchKey
  * and a long press fires while you're still holding when nothing longer starts with it.
  */
 class WatchEngine(
-    private val run: (WatchAction) -> Unit,
+    /** Runs an action; the flag says whether to buzz. */
+    private val run: (WatchAction, Boolean) -> Unit,
     private val tick: () -> Unit,
     /** Plays presses back to the system when they turned out not to be mapped (keyCode, scanCode, presses). */
     private val replay: (Int, Int, String) -> Unit = { _, _, _ -> },
@@ -84,6 +85,6 @@ class WatchEngine(
         if (b == null || b.action.type == com.pluskey.watch.WatchActionType.NONE) {
             replay(if (lastCode != 0) lastCode else k.keyCode, lastScan, code); return
         }
-        run(b.action)
+        run(b.action, b.vibrate ?: cfg().vibrate)
     }
 }

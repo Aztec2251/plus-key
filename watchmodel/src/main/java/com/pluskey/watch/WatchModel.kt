@@ -45,7 +45,10 @@ data class WatchKey(
     val label: String,
     val keyCode: Int,
     val scanCode: Int = 0,
-)
+) {
+    /** The main/power button: the system never shows its presses to apps, so it needs Shizuku on the watch. */
+    val needsShizuku get() = keyCode == 26 || keyCode == 264 || keyCode == 3
+}
 
 enum class WatchActionType(val label: String, val phone: Boolean = false, val group: String = "Watch") {
     NONE("Nothing"),
@@ -76,6 +79,8 @@ data class WatchBinding(
     val keyId: String,
     val code: String,
     val action: WatchAction,
+    /** Buzz when this press runs; null = the general "Vibrate on press" setting. */
+    val vibrate: Boolean? = null,
 )
 
 @Serializable
