@@ -66,6 +66,8 @@ object PhoneWatch {
                 b.forEach { ev ->
                     if (ev.type == DataEvent.TYPE_CHANGED && ev.dataItem.uri.path == WatchPaths.REQUEST)
                         WatchLink.jsonOf(ev.dataItem)?.let { onMessage(app, WatchPaths.RUN, it.toByteArray(), "data") }
+                    if (ev.type == DataEvent.TYPE_CHANGED && ev.dataItem.uri.path == WatchPaths.WATCH_LOG)
+                        WatchLink.jsonOf(ev.dataItem)?.let(::takeWatchLog)
                 }
                 b.release()
             }
@@ -95,6 +97,7 @@ object PhoneWatch {
         store.pull()
         WatchLink.getAll(app, WatchPaths.WATCH_APPS).firstOrNull()?.let(::takeApps)
         WatchLink.getAll(app, WatchPaths.VERSION).firstOrNull()?.let(::takeVersion)
+        WatchLink.getAll(app, WatchPaths.WATCH_LOG).firstOrNull()?.let(::takeWatchLog)
         WatchLink.send(app, WatchPaths.HELLO)
     }
 
@@ -157,6 +160,12 @@ object PhoneWatch {
 
     /** Last few requests from the watch, newest first, for the Watch page. */
     val log = MutableStateFlow<List<String>>(emptyList())
+    /** The watch's own log of presses and requests. */
+    val watchLog = MutableStateFlow<List<String>>(emptyList())
+
+    fun takeWatchLog(json: String) {
+        runCatching { watchLog.value = WatchJson.decodeFromString(ListSerializer(kotlinx.serialization.serializer<String>()), json) }
+    }
 
     fun onMessage(ctx: Context, path: String, data: ByteArray, via: String) {
         if (path == WatchPaths.INSTALL_STATUS) { updateNote.value = String(data); return }
@@ -169,6 +178,7 @@ object PhoneWatch {
             note(ctx, req, "Link test", "got it by $via", false)
             return
         }
+        addLog("got ${req.type.label} by $via, running it…")
         FlowEngine.scope.launch(Dispatchers.Main) {
             val res = runCatching { handle(ctx, req) }
             val text = res.getOrElse { "Failed: ${it.message}" }
@@ -178,9 +188,13 @@ object PhoneWatch {
         }
     }
 
-    private fun note(ctx: Context, req: PhoneRequest, what: String, text: String?, failed: Boolean) {
+    private fun addLog(t: String) {
         val time = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-        log.value = (listOf("$time  $what" + (text?.let { " → $it" } ?: " → done")) + log.value).take(8)
+        synchronized(this) { log.value = (listOf("$time  $t") + log.value).take(10) }
+    }
+
+    private fun note(ctx: Context, req: PhoneRequest, what: String, text: String?, failed: Boolean) {
+        addLog("$what" + (text?.let { " → $it" } ?: " → done"))
         val reply = WatchJson.encodeToString(com.pluskey.watch.PhoneReply.serializer(),
             com.pluskey.watch.PhoneReply(req.id, if (req.type == WatchActionType.NONE) "Phone $text" else text ?: "", failed))
         FlowEngine.scope.launch(Dispatchers.IO) {
@@ -287,6 +301,7 @@ class PhoneWearService : WearableListenerService() {
                 WatchPaths.CONFIG -> runCatching { PhoneWatch.store.adopt(WatchJson.decodeFromString(WatchConfig.serializer(), json)) }
                 WatchPaths.WATCH_APPS -> PhoneWatch.takeApps(json)
                 WatchPaths.VERSION -> PhoneWatch.takeVersion(json)
+                WatchPaths.WATCH_LOG -> PhoneWatch.takeWatchLog(json)
                 WatchPaths.REQUEST -> PhoneWatch.onMessage(applicationContext, WatchPaths.RUN, json.toByteArray(), "data")
             }
         }

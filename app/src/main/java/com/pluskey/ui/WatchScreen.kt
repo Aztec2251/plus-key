@@ -51,6 +51,18 @@ fun WatchScreen() {
             Text("Requests from the watch", style = MaterialTheme.typography.labelLarge)
             log.forEach { Hint(it) }
         }
+        val wlog by PhoneWatch.watchLog.collectAsState()
+        var showLog by remember { mutableStateOf(false) }
+        TextButton({ showLog = !showLog; if (showLog) scope.launch { PhoneWatch.refresh() } }) {
+            Text(if (showLog) "Hide the watch's log" else "Show the watch's log (${wlog.size})")
+        }
+        if (showLog) {
+            if (wlog.isEmpty()) Hint("Nothing yet. Press a mapped button on the watch, then Refresh.")
+            androidx.compose.foundation.text.selection.SelectionContainer {
+                Column { wlog.forEach { Text(it, style = MaterialTheme.typography.bodySmall,
+                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace) } }
+            }
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton({ scope.launch { PhoneWatch.refresh(); note = "Up to date" } }) { Text("Refresh") }
             OutlinedButton({ scope.launch { note = PhoneWatch.testLink() } }) { Text("Test the link") }

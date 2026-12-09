@@ -18,6 +18,7 @@ import kotlinx.serialization.builtins.ListSerializer
 /** App-wide state on the watch. */
 object W {
     lateinit var app: WearApp
+    val ready get() = ::app.isInitialized
     val store get() = app.store
     val phone = MutableStateFlow(PhoneInfo())
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

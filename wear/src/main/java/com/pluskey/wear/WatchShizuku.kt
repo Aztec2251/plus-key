@@ -61,7 +61,7 @@ object WatchShizuku {
             shell = s
             state.value = State.READY
             Thread {
-                runCatching { pushTaken(s); report.value = s.start(keys) }
+                runCatching { pushTaken(s); report.value = s.start(keys); WLog.add("shizuku started:\n" + report.value) }
                     .onFailure { report.value = "Couldn't start: ${it.message}" }
                 W.scope.launch { SelfUpdate.publishVersion(app) }
             }.start()
@@ -90,7 +90,7 @@ object WatchShizuku {
             shell != null -> State.READY
             else -> { bind(); State.CONNECTING }
         }
-        if (s != state.value) { state.value = s; W.scope.launch { SelfUpdate.publishVersion(app) } }
+        if (s != state.value) { WLog.add("shizuku: ${s.label}"); state.value = s; W.scope.launch { SelfUpdate.publishVersion(app) } }
     }
 
     fun requestPermission() { if (Shizuku.pingBinder()) Shizuku.requestPermission(11) }
@@ -124,6 +124,7 @@ object WatchShizuku {
     }
 
     private fun onKey(scan: Int, keyCode: Int, down: Boolean, held: Boolean) {
+        WLog.add("shizuku: key $keyCode scan $scan ${if (down) "down" else "up"} (${if (held) "held" else "system also gets it"})")
         if (!held) {
             // The system still gets this press, and so may the accessibility service: only use it if that stays quiet.
             val t = SystemClock.uptimeMillis()

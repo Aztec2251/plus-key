@@ -44,8 +44,15 @@ class WatchEngine(
 
     /** Returns true if the event was taken (the button's own job is replaced). */
     fun onKeyEvent(ev: KeyEvent): Boolean {
-        val k = keyFor(ev) ?: return false
-        if (!mapped(k)) return false
+        val k = keyFor(ev)
+        if (k == null) {
+            if (ev.repeatCount == 0) WLog.add("key ${ev.keyCode} (scan ${ev.scanCode}) ${act(ev)}: not a learned button")
+            return false
+        }
+        if (!mapped(k)) {
+            if (ev.repeatCount == 0) WLog.add("${k.label} ${act(ev)}: nothing mapped on it")
+            return false
+        }
         if (ev.repeatCount > 0) return true
         lastCode = ev.keyCode; lastScan = ev.scanCode
         if (ev.action == KeyEvent.ACTION_DOWN) onDown(k) else if (ev.action == KeyEvent.ACTION_UP) onUp(k)
@@ -53,8 +60,11 @@ class WatchEngine(
     }
 
     private val finish = Runnable { fire() }
+    private fun act(ev: KeyEvent) = if (ev.action == KeyEvent.ACTION_DOWN) "down" else "up"
+
     private val longPress = Runnable {
         val k = key ?: return@Runnable
+        WLog.add("${k.label}: held past ${cfg().longPressMs} ms (no release seen yet)")
         tick()
         val code = seq + "L"
         if (!longer(k, code)) { seq = code; swallowUp = true; fire() }
@@ -82,6 +92,7 @@ class WatchEngine(
         val code = seq
         seq = ""
         val b = cfg().binding(k.id, code)
+        WLog.add("${k.label}: press ${WatchCodes.show(code)} → " + (b?.action?.title() ?: "nothing set, handing it back"))
         if (b == null || b.action.type == com.pluskey.watch.WatchActionType.NONE) {
             replay(if (lastCode != 0) lastCode else k.keyCode, lastScan, code); return
         }

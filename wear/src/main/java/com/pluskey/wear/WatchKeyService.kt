@@ -40,6 +40,8 @@ class WatchKeyService : AccessibilityService() {
         // Presses PlusKey handed back to the system itself (Shizuku): let them through untouched.
         if (event.deviceId == android.view.KeyCharacterMap.VIRTUAL_KEYBOARD) return false
         if (event.scanCode != 0) WatchShizuku.sawByAccessibility(event.scanCode)
+        if (event.repeatCount == 0) WLog.add("accessibility: key ${event.keyCode} scan ${event.scanCode} " +
+            (if (event.action == KeyEvent.ACTION_DOWN) "down" else "up"))
         if (WatchRecorder.handle(event)) return true
         return engine.onKeyEvent(event)
     }
@@ -155,7 +157,7 @@ object WatchActions {
                     toast(ctx, if (on) "Do not disturb off" else "Do not disturb on")
                 }
             }
-            else -> if (a.type.phone) PhoneCall.run(ctx, a.type, a.arg)
+            else -> if (a.type.phone) PhoneCall.run(ctx, a.type, a.arg) else WLog.add("no handler for ${a.type}")
         }
     }
 
