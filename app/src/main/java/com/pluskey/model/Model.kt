@@ -539,6 +539,24 @@ data class EcoCfg(
     val darkMode: Boolean = false,
     /** Clear cached background apps a minute after the screen goes off. */
     val clearBackground: Boolean = false,
+    /** Seconds after the screen goes off before deep sleep / clearing / the screen-off savings (15–600). */
+    val sleepDelaySec: Int = 60,
+    /** Android's own Doze timers shortened, so it also gets back into deep sleep quickly by itself. */
+    val quickDoze: Boolean = true,
+    /** Longer deep-sleep stretches between the phone's check-ins (fewer wake-ups; notifications may wait longer). */
+    val longerSleep: Boolean = false,
+    /** Battery saver's main trick: apps can't run in the background while the screen is off (messengers and music kept). */
+    val restrictBackground: Boolean = false,
+    /** Location off while the screen is off (back on when it's on). */
+    val locationOff: Boolean = false,
+    /** Data Saver: no background mobile data for apps you aren't using. */
+    val dataSaver: Boolean = false,
+    /** Animations off entirely (instead of 0.5×). */
+    val noAnim: Boolean = false,
+    /** Touch vibration off. */
+    val hapticsOff: Boolean = false,
+    /** Screen turns off after 30 seconds. */
+    val shortTimeout: Boolean = false,
     /** Turn on by itself at or below this %; 0 = never. */
     val autoBelow: Int = 0,
     /** Turn off by itself when you plug in (only if it turned on by itself). */

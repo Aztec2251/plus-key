@@ -716,7 +716,7 @@ private fun EcoDetail() {
         // Re-apply so changes take effect straight away.
         if (on) scope.launch { EcoMode.set(false); EcoMode.set(true) }
     }
-    DetailTitle("Eco mode", "Saves battery without Android's battery saver, so nothing gets slowed down, delayed or blocked. " +
+    DetailTitle("Eco mode", "Does what Android's battery saver does, piece by piece, without turning it on — so the phone never slows down and you pick which parts. " +
         "Everything it changes is put back when you turn it off.")
     Tile("Eco mode", Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -735,15 +735,39 @@ private fun EcoDetail() {
             }
         }
     }
-    IconSection(com.pluskey.R.drawable.ic_t_leaf, "Savings") {
-        SwitchRow("Deep sleep a minute after the screen goes off", e.deepSleep) { v -> save { it.copy(deepSleep = v) } }
-        Small("Normally the phone waits 30–60 minutes before sleeping deeply. Alarms and calls still come through.")
+    IconSection(com.pluskey.R.drawable.ic_t_leaf, "Deep sleep") {
+        PercentSlider("After the screen's been off (seconds)", e.sleepDelaySec, 15..600, " s") { v -> save { it.copy(sleepDelaySec = v) } }
+        SwitchRow("Force deep sleep", e.deepSleep) { v -> save { it.copy(deepSleep = v) } }
+        Small("Forced, not just allowed: once the screen has been off for ${e.sleepDelaySec} s the phone is put straight into deep Doze, " +
+            "even if it's moving in your pocket. Normally Android waits 30–60 minutes and only if the phone is lying still. " +
+            "Alarms, calls and high-priority messages still come through.")
+        SwitchRow("Quick Doze timers", e.quickDoze) { v -> save { it.copy(quickDoze = v) } }
+        Small("Android's own Doze timers cut to the same ${e.sleepDelaySec} s and its motion and location checks skipped — what battery saver does. " +
+            "It's what keeps the phone going back to sleep after each check-in, not just the first time.")
+        SwitchRow("Longer sleep between check-ins", e.longerSleep) { v -> save { it.copy(longerSleep = v) } }
+        Small("Apps get a short window to sync every 2 hours instead of every 1, stretching to 12 h overnight. Messages from apps that don't use high-priority push can arrive later.")
+    }
+    IconSection(com.pluskey.R.drawable.ic_t_leaf, "With the screen off") {
+        SwitchRow("Hold back background apps", e.restrictBackground) { v -> save { it.copy(restrictBackground = v) } }
+        Small("Exactly what battery saver does: apps can't run jobs, alarms or services in the background until you turn the screen on. " +
+            "Kept running: messengers (WhatsApp, Telegram, Signal, Messenger, Discord, Snapchat, Instagram…), your keyboard, launcher, SMS and phone apps, " +
+            "clocks, watch apps, and whatever is playing music.")
+        SwitchRow("Clear background apps", e.clearBackground) { v -> save { it.copy(clearBackground = v) } }
+        Small("Only apps Android has already put aside. Music and anything showing a notification keep running.")
+        SwitchRow("Location off", e.locationOff) { v -> save { it.copy(locationOff = v) } }
+        Small("Battery saver's \"location off when the screen is off\". Turned back on with the screen — don't use it while navigating with the screen off.")
+    }
+    IconSection(com.pluskey.R.drawable.ic_t_leaf, "While Eco is on") {
         SwitchRow("Stop background Wi-Fi and Bluetooth scanning", e.scanOff) { v -> save { it.copy(scanOff = v) } }
         Small("The scanning that runs even with Wi-Fi and Bluetooth switched off, for location accuracy.")
-        SwitchRow("Faster animations (0.5×)", e.fastAnim) { v -> save { it.copy(fastAnim = v) } }
+        SwitchRow("Data Saver", e.dataSaver) { v -> save { it.copy(dataSaver = v) } }
+        Small("Apps can't use mobile data in the background. Wi-Fi is unaffected.")
         SwitchRow("Dark mode", e.darkMode) { v -> save { it.copy(darkMode = v) } }
-        SwitchRow("Clear background apps a minute after the screen goes off", e.clearBackground) { v -> save { it.copy(clearBackground = v) } }
-        Small("Only apps Android has already put aside. Music and anything showing a notification keep running.")
+        SwitchRow("Animations off", e.noAnim) { v -> save { it.copy(noAnim = v) } }
+        if (!e.noAnim) SwitchRow("Faster animations (0.5×)", e.fastAnim) { v -> save { it.copy(fastAnim = v) } }
+        SwitchRow("Touch vibration off", e.hapticsOff) { v -> save { it.copy(hapticsOff = v) } }
+        SwitchRow("Screen off after 30 seconds", e.shortTimeout) { v -> save { it.copy(shortTimeout = v) } }
+        Small("The one thing battery saver does that can't be copied without root: limiting the CPU's speed (which is also what makes it feel slow).")
     }
     IconSection(com.pluskey.R.drawable.ic_t_battery, "Turn on by itself") {
         PercentSlider("At or below (0 = never)", e.autoBelow, 0..60, "%") { v -> Store.update { it.copy(eco = it.eco.copy(autoBelow = v)) } }
