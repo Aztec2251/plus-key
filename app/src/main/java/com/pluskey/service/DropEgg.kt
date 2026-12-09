@@ -63,11 +63,13 @@ class DropEgg(private val ctx: Context) {
 
     private companion object {
         const val POP = 1500f      // pill starts popping out of the edge
-        const val ROLL = 2500f     // starts rolling down the ramp
-        const val FLY = 4500f      // leaves the end of the ramp
-        const val LAND = 5300f     // hits the floor
-        const val SETTLE = 6400f   // standing upright
-        const val END = 8600f
+        const val OUT_END = 2100f  // fully out of the edge, starts dropping
+        const val ON_RAMP = 2450f  // lands on the ramp
+        const val ROLL = 2650f     // starts rolling down the ramp
+        const val FLY = 4650f      // leaves the end of the ramp
+        const val LAND = 5450f     // hits the floor
+        const val SETTLE = 6550f   // standing upright
+        const val END = 8750f
         /** Steps along the ramp for measuring distance on it. */
         const val N = 200
         /** How much bigger the pill is once it has finished bouncing. */
@@ -127,8 +129,8 @@ class DropEgg(private val ctx: Context) {
             // It comes to rest standing up, centred, in the lower third.
             lx = w / 2f; floor = h * 0.74f + ph * GROW / 2f
             // The ramp: out from just under the key, steeply down, then flattening so the pill launches off the end.
-            px[0] = 0f; py[0] = keyY + 0.04f * h
-            px[1] = 0.16f * w; py[1] = keyY + 0.05f * h
+            px[0] = 0f; py[0] = keyY + 0.075f * h
+            px[1] = 0.16f * w; py[1] = keyY + 0.085f * h
             px[2] = 0.20f * w; py[2] = keyY + 0.20f * h
             px[3] = 0.40f * w; py[3] = keyY + 0.25f * h
             arc[0] = 0f
@@ -212,6 +214,7 @@ class DropEgg(private val ctx: Context) {
 
         /** The pill's drawing angle at time [t]: rolling, spinning through the air, then righting itself as it bounces. */
         private fun theta(t: Float): Float {
+            if (t < ROLL) { pose(0f); return Math.PI.toFloat() / 2f + (poseTh - Math.PI.toFloat() / 2f) * easeOut(seg(t, OUT_END, ON_RAMP)) }
             if (t < FLY) { pose(rollAt(t)); return poseTh }
             val w = spin()
             pose(rollTab.last())
@@ -231,18 +234,21 @@ class DropEgg(private val ctx: Context) {
             // The key lights up, and stays lit until the pill is on its way.
             KeyGlow.paint(c, w, h, easeOut(seg(t, 0f, 700f)) * (1f - seg(t, 2600f, 3400f)), look)
             // The ramp draws itself out from the key in glowing white, and fades once the pill has landed.
-            ramp(c, eio(seg(t, 700f, 1700f)), 1f - seg(t, 5400f, 6200f))
+            ramp(c, eio(seg(t, 700f, 1700f)), 1f - seg(t, 5550f, 6350f))
             if (t < POP) return
 
             val th = theta(t)
             var x: Float; var y: Float; var scale = 1f
             when {
                 t < ROLL -> {
-                    // Pops out of the edge, overshooting its size a little, lying along the top of the ramp.
-                    val p = seg(t, POP, ROLL)
-                    pose(0f); y = poseY
-                    scale = 0.3f + 0.7f * back(p)
-                    x = -pw + (poseX + pw) * easeOut(p)
+                    // Slides straight out of the edge where the light is, lying flat; then drops onto the ramp
+                    // below, tipping to its slope, with a small bounce, before it starts to roll.
+                    pose(0f)
+                    val out = easeOut(seg(t, POP, OUT_END))
+                    x = -ph / 2f + (poseX + ph / 2f) * out
+                    val drop = easeIn(seg(t, OUT_END, ON_RAMP))
+                    val bounce = sin(seg(t, ON_RAMP, ROLL) * Math.PI.toFloat()) * rr * 0.35f
+                    y = keyY + (poseY - keyY) * drop - bounce
                 }
                 t < FLY -> { pose(rollAt(t)); x = poseX; y = poseY }
                 t < LAND -> {
