@@ -25,6 +25,7 @@ class KeyEngine(private val host: Host) {
         fun passthrough(key: KeyConfig, gesture: Gesture)
         /** The Plus Key went down (with something mapped to it) or up: light the edge. */
         fun plusLight(down: Boolean) {}
+        fun easterEgg() {}
     }
 
     private class PressState {
@@ -37,6 +38,27 @@ class KeyEngine(private val host: Host) {
         /** Press patterns: the sequence so far ("S"/"L") and when the current press started. */
         var seq = ""
         var downAt = 0L
+        /** Plus Key: long presses in a row (each starting soon after the last let go), when the last one let go,
+         *  and the second one's own action, held back until we know whether a short press follows. */
+        var eggLongs = 0
+        var lastUp = 0L
+        var eggHeld = false
+        var eggPending: Runnable? = null
+    }
+
+    /** Most time from letting go to pressing again that still counts as one hold, hold, press. */
+    private val eggGap = 800L
+
+    private fun now() = android.os.SystemClock.uptimeMillis()
+
+    /** Runs the held-back action now (the sequence turned out not to be hold, hold, press). */
+    private fun flushEgg(s: PressState) { s.eggPending?.let { handler.removeCallbacks(it); s.eggPending = null; it.run() } }
+
+    private fun hatchEgg(s: PressState) {
+        s.eggPending?.let(handler::removeCallbacks); s.eggPending = null
+        s.finishTask?.let(handler::removeCallbacks); s.finishTask = null
+        s.eggLongs = 0; s.seq = ""; s.clicks = 0; s.lastUp = now()
+        host.easterEgg()
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -87,15 +109,23 @@ class KeyEngine(private val host: Host) {
         if (down) {
             if (s.pressed) return // auto-repeat or duplicate
             s.pressed = true
-            if (key.id == Store.current.plusKeyId && (consumed || rulesFor(key).isNotEmpty() || flowGestures(key).isNotEmpty()))
+            val plus = key.id == Store.current.plusKeyId
+            if (plus && (consumed || rulesFor(key).isNotEmpty() || flowGestures(key).isNotEmpty()))
                 host.plusLight(true)
+            s.downAt = now()
+            if (s.downAt - s.lastUp >= eggGap) s.eggLongs = 0
             s.longFired = false
             s.consumed = consumed
             s.finishTask?.let(handler::removeCallbacks)
             s.finishTask = null
             val task = Runnable {
-                if (s.pressed) {
+                if (s.pressed && plus && s.clicks == 0 && s.eggLongs >= 1) {
+                    // A second hold right after a first: hold its action until we see whether a short press follows.
+                    flushEgg(s)
+                    s.longFired = true; s.eggHeld = true
+                } else if (s.pressed) {
                     s.longFired = true
+                    s.eggLongs = if (s.clicks == 0) -1 else 0 // -1: a plain hold, counted when it lets go
                     // A press, release, then press-and-hold is its own gesture when something uses it.
                     val g = if (s.clicks >= 1 && Gesture.PRESS_HOLD in wanted(key)) Gesture.PRESS_HOLD else Gesture.HOLD
                     s.clicks = 0
@@ -109,10 +139,23 @@ class KeyEngine(private val host: Host) {
             s.pressed = false
             if (key.id == Store.current.plusKeyId) host.plusLight(false)
             s.longTask?.let(handler::removeCallbacks)
+            val plus = key.id == Store.current.plusKeyId
             if (s.longFired) {
                 s.longFired = false
+                if (s.eggHeld) {
+                    s.eggHeld = false
+                    s.eggLongs = 2
+                    val wasConsumed = s.consumed
+                    val held = Runnable { s.eggPending = null; s.eggLongs = 0; fire(key, Gesture.HOLD, wasConsumed) }
+                    s.eggPending = held
+                    handler.postDelayed(held, eggGap + key.longPressMs)
+                } else s.eggLongs = if (s.eggLongs == -1) 1 else 0
+                s.lastUp = now()
                 return
             }
+            if (plus && s.eggLongs >= 2 && s.clicks == 0 && s.downAt - s.lastUp < eggGap) { hatchEgg(s); return }
+            s.eggLongs = 0; s.lastUp = now()
+            flushEgg(s)
             s.clicks++
             val maxClicks = wanted(key).maxOfOrNull { it.clicks } ?: 1
             if (s.clicks >= maxClicks.coerceAtLeast(1)) {
@@ -157,13 +200,33 @@ class KeyEngine(private val host: Host) {
         }
         if (!s.pressed) return
         s.pressed = false
-        if (key.id == Store.current.plusKeyId) host.plusLight(false)
+        val plus = key.id == Store.current.plusKeyId
+        if (plus) host.plusLight(false)
         s.longTask?.let(handler::removeCallbacks)
-        val held = android.os.SystemClock.uptimeMillis() - s.downAt
-        s.seq += if (held >= key.longPressMs) "L" else "S"
+        val long = now() - s.downAt >= key.longPressMs
+        if (plus) {
+            val soon = s.downAt - s.lastUp < eggGap
+            if (!long && soon && s.eggLongs >= 2) { hatchEgg(s); return }
+            flushEgg(s)
+            s.eggLongs = if (!long) 0 else if (soon && s.eggLongs >= 1) s.eggLongs + 1 else 1
+            s.lastUp = now()
+            if (s.eggLongs >= 2) {
+                // Hold this press back until we see whether a short press follows.
+                val wasConsumed = s.consumed
+                val r = Runnable { s.eggPending = null; s.eggLongs = 0; patternRelease(key, s, true, wasConsumed) }
+                s.eggPending = r
+                handler.postDelayed(r, eggGap + key.longPressMs)
+                return
+            }
+        }
+        patternRelease(key, s, long, s.consumed)
+    }
+
+    private fun patternRelease(key: KeyConfig, s: PressState, long: Boolean, wasConsumed: Boolean) {
+        s.finishTask?.let(handler::removeCallbacks); s.finishTask = null
+        s.seq += if (long) "L" else "S"
         val codes = wantedCodes(key)
         val seq = s.seq
-        val wasConsumed = s.consumed
         val finish = Runnable {
             s.seq = ""; s.finishTask = null
             if (seq != "SSS" || key.tripleEnabled) fireCode(key, seq, wasConsumed)

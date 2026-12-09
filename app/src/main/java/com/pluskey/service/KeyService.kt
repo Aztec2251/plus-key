@@ -107,6 +107,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     override fun onDestroy() {
         runCatching { glow.remove() }
+        runCatching { egg.remove() }
         instance = null
         KeyHub.engine = null
         runCatching { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
@@ -202,6 +203,14 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     fun previewLight() {
         plusLight(true)
         android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ plusLight(false) }, 700)
+    }
+
+    private val egg by lazy { DropEgg(this) }
+
+    override fun easterEgg() {
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            if (getSystemService(android.os.PowerManager::class.java).isInteractive) { glow.remove(); egg.play() }
+        }
     }
 
     override fun plusLight(down: Boolean) {
