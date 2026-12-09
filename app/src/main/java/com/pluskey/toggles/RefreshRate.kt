@@ -160,11 +160,22 @@ object RefreshRate {
         val shadeRate = shade && r.enabled && r.systemOn
         // The app's own windows stay on screen under the shade and its rate wins there, so while the shade
         // is down the app is voted at the shade's rate too, and put back when it goes up.
-        val want = if (shadeRate) r.systemRate else target(pkg, system)
+        val want = if (shadeRate) r.systemRate else withVideo(target(pkg, system), system)
         shadeOpen = shade
         syncHold()
         vote(pkg, want)
         if (shadeRate) vote(SYSTEMUI, r.systemRate)
+    }
+
+    /** "60 Hz for videos": the app in front drops to 60 while it plays a video (Gaming mode's max rate wins). */
+    private fun withVideo(want: Int, system: Boolean) =
+        if (VideoRate.playing && !system && !(GamingMode.on && Store.current.gaming.maxRefresh)) VideoRate.RATE else want
+
+    /** A video started or stopped: vote the app in front again. */
+    fun revoteCurrent() {
+        val (p, sys) = cur ?: return
+        lastPkg = null
+        onWindow(p, sys, shadeOpen)
     }
 
     private fun vote(pkg: String, want: Int, force: Boolean = false) {
@@ -200,7 +211,7 @@ object RefreshRate {
                 if (!send(p, rateId(want))) { if (route.value == Route.NONE) return@execute else continue }
                 if (want == 0) voted -= p else voted += p
             }
-            cur?.let { (p, sys) -> send(p, rateId(if (shadeOpen) Store.current.refresh.systemRate else target(p, sys))) }
+            cur?.let { (p, sys) -> send(p, rateId(if (shadeOpen) Store.current.refresh.systemRate else withVideo(target(p, sys), sys))) }
         }
     }
 

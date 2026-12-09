@@ -100,6 +100,13 @@ fun RefreshScreen() {
 
     IconSection(R.drawable.ic_t_monitor, "Refresh rate per app") {
         SwitchRow("Turn on", r.enabled) { v -> saveRefresh { it.copy(enabled = v) } }
+        // 60 Hz while a video plays, independent of the per-app rates.
+        var video by remember { mutableStateOf(com.pluskey.toggles.VideoRate.on) }
+        val vScope = androidx.compose.runtime.rememberCoroutineScope()
+        SwitchRow("60 Hz while a video plays", video) { v -> video = v; vScope.launch { com.pluskey.toggles.VideoRate.set(v) } }
+        Hint("While the app in front plays a video, it drops to 60 Hz to save battery (videos don't use more), then goes " +
+            "straight back when it stops or you leave. Works even with per-app rates off. Muted autoplay videos don't count. " +
+            "Also a toggle on the Toggles page.")
         // Eco mode lowers every rate to its cap (only the pulled-down shade escapes it): say so plainly.
         val eco by com.pluskey.toggles.EcoMode.state.collectAsState()
         if (eco && cfg.eco.refreshCap > 0) Column(

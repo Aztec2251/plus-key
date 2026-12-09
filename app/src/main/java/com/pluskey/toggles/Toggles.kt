@@ -150,6 +150,7 @@ object Toggles {
             if (!v) EcoMode.userOff()
             return EcoMode.set(v)
         }
+        Regex("""^\s*@app\s+video60\s+(on|off)\s*$""").find(cmd)?.let { return VideoRate.set(it.groupValues[1] == "on") }
         appCommand(cmd)?.let { return it }
         flowCommand(cmd)?.let { return it }
         if (!ShizukuBridge.awaitReady()) return Result(false, "Shizuku isn't connected")
@@ -254,6 +255,11 @@ object Toggles {
             title = "Gaming mode", icon = TileIcon.GAME, offIcon = TileIcon.GAME_X,
             onCmd = "@app gaming on", offCmd = "@app gaming off",
             statusCmd = "@app gaming status", onMatch = "on",
+        ),
+        Toggle(
+            title = "60 Hz for videos", icon = TileIcon.MONITOR, offIcon = TileIcon.MONITOR_X,
+            onCmd = "@app video60 on", offCmd = "@app video60 off",
+            statusCmd = "@app video60 status", onMatch = "on",
         ),
         Toggle(
             title = "Eco mode", icon = TileIcon.LEAF, offIcon = TileIcon.LEAF_X,

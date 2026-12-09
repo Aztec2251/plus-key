@@ -152,7 +152,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     /** Per-app refresh rate: the notification shade / lock screen and home screens count as system UI. */
     private fun refreshForTop() {
-        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on && !com.pluskey.toggles.EcoMode.on) return
+        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on && !com.pluskey.toggles.EcoMode.on &&
+            !com.pluskey.toggles.VideoRate.on) return
         val screenH = resources.displayMetrics.heightPixels
         val keyguard = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
         // The shade and quick settings are one tall system window from System UI. Its title is checked first
@@ -173,7 +174,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     private var shadeDown = false
 
     private fun rateFor(pkg: String, shade: Boolean) {
-        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on && !com.pluskey.toggles.EcoMode.on) return
+        if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on && !com.pluskey.toggles.EcoMode.on &&
+            !com.pluskey.toggles.VideoRate.on) return
         com.pluskey.toggles.RefreshRate.onWindow(pkg, pkg in launcherPkgs, shade)
     }
 
@@ -182,6 +184,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         val old = foreground
         foreground = pkg
         com.pluskey.toggles.AppDisplay.onApp(pkg)
+        com.pluskey.toggles.VideoRate.onForeground(pkg)
         // Flow triggers (the home screen doesn't count as an app here).
         if (old != null && old !in launcherPkgs) com.pluskey.flow.FlowEngine.emit("t_app_close", mapOf("app" to old))
         if (pkg !in launcherPkgs) com.pluskey.flow.FlowEngine.emit("t_app_open", mapOf("app" to pkg))
