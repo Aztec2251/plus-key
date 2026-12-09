@@ -22,6 +22,14 @@ object Store {
         val strays = c.keys.filter { it.label == "Plus Key" && it.id != c.plusKeyId }.map { it.id }.toSet()
         if (strays.isNotEmpty()) update { it.copy(keys = it.keys.filterNot { k -> k.id in strays },
             bindings = it.bindings.filterNot { b -> b.keyId in strays }) }
+        pruneEmptyKeys(null)
+    }
+
+    /** Drops buttons (other than the Plus Key and [keep]) that nothing is mapped to: a new button is only kept once mapped. */
+    fun pruneEmptyKeys(keep: String?) {
+        val c = current
+        val empty = c.keys.filter { k -> k.id != c.plusKeyId && k.id != keep && c.bindings.none { it.keyId == k.id } }.map { it.id }.toSet()
+        if (empty.isNotEmpty()) update { it.copy(keys = it.keys.filterNot { k -> k.id in empty }) }
     }
 
     /**

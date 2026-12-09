@@ -30,6 +30,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.animation.animateContentSize
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -387,36 +388,74 @@ private val plusDefaults = mapOf(
     Gesture.HOLD to Action(ActionType.FLASHLIGHT),
 )
 
-/** One card per button, swiped side to side: the Plus Key first, then any others, then one to add a button. */
+/**
+ * One card per button, swiped side to side: the Plus Key first, then any others. "Add a button" detects a new
+ * one and opens its card; it is only kept once one of its presses does something.
+ */
 @Composable
 private fun KeysPager() {
     val cfg by Store.config.collectAsState()
     val others = cfg.keys.filter { it.id != cfg.plusKeyId }
-    val pager = androidx.compose.foundation.pager.rememberPagerState { 2 + others.size }
+    val pager = androidx.compose.foundation.pager.rememberPagerState { 1 + others.size }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var adding by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    val shizuku by ShizukuBridge.state.collectAsState()
+
+    // Leaving a new button's card without mapping anything drops it; so does leaving the page.
+    // (Only once a swipe has come to rest, so passing over cards on the way doesn't count as leaving.)
+    var goTo by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pager.settledPage) {
+        if (goTo == null) Store.pruneEmptyKeys(others.getOrNull(pager.settledPage - 1)?.id)
+    }
+    // A newly detected button: open its card once the pager knows about it.
+    LaunchedEffect(goTo, others.size) {
+        val id = goTo ?: return@LaunchedEffect
+        val idx = others.indexOfFirst { it.id == id }
+        if (idx >= 0) { pager.animateScrollToPage(idx + 1); goTo = null }
+    }
+    DisposableEffect(Unit) { onDispose { Store.pruneEmptyKeys(null) } }
+
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 12.dp, verticalAlignment = Alignment.Top) { i ->
-            when {
-                i == 0 -> PlusKeyCard()
-                i <= others.size -> others.getOrNull(i - 1)?.let { KeyCard(it) }
-                else -> AddKeyCard { id ->
-                    val idx = Store.current.keys.filter { it.id != Store.current.plusKeyId }.indexOfFirst { it.id == id }
-                    if (idx >= 0) scope.launch { pager.animateScrollToPage(idx + 1) }
-                }
-            }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(if (others.isEmpty()) "Plus Key" else "Swipe between your buttons", Modifier.weight(1f),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton({ adding = true }) { Text("+  Add a button") }
         }
-        // Page dots; the last one is a plus for "add a button".
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.foundation.pager.HorizontalPager(
+            pager, Modifier.animateContentSize(), pageSpacing = 12.dp, verticalAlignment = Alignment.Top,
+            // Every card is laid out all the time, so the row is always as tall as the tallest and never jumps mid-swipe.
+            beyondViewportPageCount = others.size,
+        ) { i ->
+            if (i == 0) PlusKeyCard() else others.getOrNull(i - 1)?.let { KeyCard(it) }
+        }
+        if (pager.pageCount > 1) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
             repeat(pager.pageCount) { i ->
                 val on = pager.currentPage == i
                 val color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
-                Box(Modifier.padding(horizontal = 4.dp).clickable { scope.launch { pager.animateScrollToPage(i) } }, contentAlignment = Alignment.Center) {
-                    if (i == pager.pageCount - 1) Text("+", color = color, style = MaterialTheme.typography.labelLarge)
-                    else Box(Modifier.size(if (on) 9.dp else 7.dp).background(color, androidx.compose.foundation.shape.CircleShape))
+                Box(Modifier.padding(horizontal = 4.dp).clickable { scope.launch { pager.animateScrollToPage(i) } }) {
+                    Box(Modifier.size(if (on) 9.dp else 7.dp).background(color, androidx.compose.foundation.shape.CircleShape))
                 }
             }
         }
     }
+
+    if (adding) RecordDialog(
+        prompt = "Press the button you want to program.",
+        warning = if (shizuku != ShizukuState.READY) "Shizuku isn't connected, so only keys the OS passes to apps can be detected." else null,
+        onResult = { r ->
+            adding = false
+            val c = Store.current
+            if (r.scanCode == c.plusKeyId?.let(c::key)?.scanCode) {
+                android.widget.Toast.makeText(ctx, "That's the Plus Key: it's the first card", android.widget.Toast.LENGTH_SHORT).show()
+                scope.launch { pager.animateScrollToPage(0) }
+            } else {
+                Store.pruneEmptyKeys(null)
+                goTo = Store.upsertKey(r.label, r.scanCode, r.keyCode).id
+            }
+        },
+        onDismiss = { adding = false },
+    )
 }
 
 @Composable
@@ -478,8 +517,11 @@ private fun KeyCard(key: KeyConfig) {
     var renaming by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
     Section(key.label) {
-        Text("Presses you leave on None keep doing what this button normally does.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val mapped = Store.config.collectAsState().value.bindings.any { it.keyId == key.id }
+        Text(if (mapped) "Presses you leave on None keep doing what this button normally does."
+            else "New button: pick an action for at least one press to keep it. If you leave without one, it isn't saved.",
+            style = MaterialTheme.typography.bodySmall,
+            color = if (mapped) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary)
         KeyPresses(key)
         Row {
             TextButton({ renaming = true }) { Text("Rename") }
@@ -515,34 +557,6 @@ private fun KeyCard(key: KeyConfig) {
             Store.update { c -> c.copy(keys = c.keys.filterNot { it.id == key.id }, bindings = c.bindings.filterNot { it.keyId == key.id }) }
         }) { Text("Forget", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton({ forgetting = false }) { Text("Cancel") } },
-    )
-}
-
-/** The last card: detect another button to program. */
-@Composable
-private fun AddKeyCard(onAdded: (String) -> Unit) {
-    val ctx = LocalContext.current
-    val shizuku by ShizukuBridge.state.collectAsState()
-    var recording by remember { mutableStateOf(false) }
-    Section("Add a button") {
-        Text("Program another button, like volume up or down, the same way as the Plus Key. " +
-            "It gets its own card here; swipe between them.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Button({ recording = true }, Modifier.fillMaxWidth()) { Text("Detect a button") }
-    }
-    if (recording) RecordDialog(
-        prompt = "Press the button you want to program.",
-        warning = if (shizuku != ShizukuState.READY) "Shizuku isn't connected, so only keys the OS passes to apps can be detected." else null,
-        onResult = { r ->
-            recording = false
-            val c = Store.current
-            when {
-                r.scanCode == c.plusKeyId?.let(c::key)?.scanCode ->
-                    android.widget.Toast.makeText(ctx, "That's the Plus Key: it has the first card", android.widget.Toast.LENGTH_SHORT).show()
-                else -> onAdded(Store.upsertKey(r.label, r.scanCode, r.keyCode).id)
-            }
-        },
-        onDismiss = { recording = false },
     )
 }
 
