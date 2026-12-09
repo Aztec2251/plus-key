@@ -314,6 +314,14 @@ private fun App() {
                     }
                 }
                 item {
+                    val h by WatchShizuku.hold.collectAsState()
+                    ToggleChip(h, { WatchShizuku.setHold(it) },
+                        label = { Text("Hold buttons") }, secondaryLabel = { Text(if (h) "Mapped buttons do only your action" else "Off: buttons do their own job too") },
+                        modifier = Modifier.fillMaxWidth(),
+                        toggleControl = { androidx.wear.compose.material.Switch(h) },
+                        colors = ToggleChipDefaults.toggleChipColors())
+                }
+                item {
                     ToggleChip(cfg.vibrate, { v -> W.scope.launch { W.store.edit { it.copy(vibrate = v) } } },
                         label = { Text("Vibrate on press") }, modifier = Modifier.fillMaxWidth(),
                         toggleControl = { androidx.wear.compose.material.Switch(cfg.vibrate) },

@@ -82,11 +82,15 @@ class LearnActivity : ComponentActivity() {
         WatchRecorder.learn(::onKey)
         setContent {
             WearTheme {
-                LaunchedEffect(got) { if (got != null) { delay(1400); finish() } }
+                LaunchedEffect(got) { if (got != null) { delay(1400); finish() } else { delay(15_000); finish() } }
                 Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                     val g = got
-                    Text(if (g == null) "Press the button you want to use" else "Added: $g",
-                        textAlign = TextAlign.Center, style = MaterialTheme.typography.title3)
+                    androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(if (g == null) "Press the button you want to use" else "Added: $g",
+                            textAlign = TextAlign.Center, style = MaterialTheme.typography.title3)
+                        if (g == null) androidx.wear.compose.material.CompactChip(onClick = { finish() },
+                            label = { Text("Cancel") }, modifier = Modifier.padding(top = 12.dp))
+                    }
                 }
             }
         }

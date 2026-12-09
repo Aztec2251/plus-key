@@ -19,6 +19,7 @@ class WearListener : WearableListenerService() {
         when (e.path) {
             WatchPaths.LEARN -> startActivity(Intent(this, LearnActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             WatchPaths.RESULT -> PhoneCall.onReply(this, e.data)
+            WatchPaths.RELEASE -> android.os.Handler(mainLooper).post { WatchShizuku.setHold(false) }
             WatchPaths.PING -> PhoneCall.run(applicationContext, com.pluskey.watch.WatchActionType.NONE)
             WatchPaths.HELLO -> W.scope.launch { SelfUpdate.publishVersion(applicationContext); W.app.publishApps() }
         }

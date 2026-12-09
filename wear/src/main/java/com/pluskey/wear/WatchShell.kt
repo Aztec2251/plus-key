@@ -51,8 +51,31 @@ class WatchShell() : IWatchShell.Stub() {
         return out.toString()
     }
 
+    override fun ack() { lastAck = SystemClock.uptimeMillis() }
+
+    @Volatile private var lastAck = 0L
+    private val watchdog = android.os.Handler(android.os.HandlerThread("watchdog").apply { start() }.looper)
+
+    private val logFile = File("/data/local/tmp/pluskey_watch.log")
+
+    /** To the watch log in PlusKey, and to /data/local/tmp/pluskey_watch.log (readable from adb even if PlusKey isn't). */
+    private fun log(t: String, toApp: Boolean = true) {
+        runCatching {
+            if (logFile.length() > 64_000) logFile.delete()
+            logFile.appendText(java.text.SimpleDateFormat("HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date()) + "  " + t + "\n")
+        }
+        if (toApp) runCatching { listener?.onLog(t) }
+    }
+
+    /** PlusKey stopped answering (or can't hand presses back): give the buttons back to the watch. */
+    private fun failsafe(why: String) {
+        if (devs.none { it.held }) return
+        log("Let go of all buttons: $why")
+        thread { stop() }
+    }
+
     override fun setTaken(scans: IntArray, keyCodes: IntArray, all: Boolean) {
-        val changed = !scans.contentEquals(takenScans) || !keyCodes.contentEquals(takenCodes) || all != takeAll
+        val changed = !scans.contentEquals(takenScans) || !keyCodes.contentEquals(takenCodes)
         takenScans = scans; takenCodes = keyCodes; takeAll = all
         // Hold only the devices that have a button PlusKey wants: re-open when that changes.
         val l = listener
@@ -81,6 +104,7 @@ class WatchShell() : IWatchShell.Stub() {
         stop()
         listener = l
         runCatching { l.asBinder().linkToDeath(death, 0) }.onFailure { listener = null; return "PlusKey went away" }
+        if (!canInject()) return "Can't hand presses back on this watch, so no buttons are held."
         val gen = generation
         val layouts = keyLayouts()
         val lines = mutableListOf<String>()
@@ -96,7 +120,7 @@ class WatchShell() : IWatchShell.Stub() {
             // Only hold pure button devices: never the touchscreen or the crown's turning (rel/abs axes).
             val pure = !info.axes
             val keymap = layouts[info.path] ?: layouts["*"] ?: emptyMap()
-            val wanted = takeAll || info.keys.any { c -> c in takenScans || (keymap[c] ?: 0).let { it != 0 && it in takenCodes } }
+            val wanted = info.keys.any { c -> c in takenScans || (keymap[c] ?: 0).let { it != 0 && it in takenCodes } }
             val stream = runCatching { FileInputStream(info.path) }.getOrElse { e ->
                 lines += "$label: can't open (${e.message}), watching with getevent"
                 noOpen += info.path
@@ -116,6 +140,7 @@ class WatchShell() : IWatchShell.Stub() {
             thread(name = "keys-${info.path.substringAfterLast('/')}", isDaemon = true) { read(d, gen, evSize, typeOff) }
         }
         if (noOpen.isNotEmpty()) getevent(noOpen, gen, layouts)
+        log("buttons:\n" + lines.joinToString("\n"))
         return lines.joinToString("\n")
     }
 
@@ -195,6 +220,7 @@ class WatchShell() : IWatchShell.Stub() {
 
     private fun onKey(d: Dev, scan: Int, down: Boolean) {
         val keyCode = d.keymap[scan] ?: 0
+        log("read ${d.name} scan $scan key $keyCode ${if (down) "down" else "up"}${if (d.held) " (held)" else ""}", toApp = false)
         val taken = takeAll || scan in takenScans || (keyCode != 0 && keyCode in takenCodes)
         val l = listener
         if (d.held && (!taken || l == null)) {
@@ -203,6 +229,16 @@ class WatchShell() : IWatchShell.Stub() {
             return
         }
         if (!taken || l == null) return
+        if (d.held) {
+            // Watchdog: PlusKey must confirm it got this press, or the press goes straight back and the hold ends.
+            val sent = SystemClock.uptimeMillis()
+            watchdog.postDelayed({
+                if (lastAck < sent && devs.any { it.held }) {
+                    if (keyCode != 0) { inject(keyCode, scan, true); inject(keyCode, scan, false) }
+                    failsafe("PlusKey didn't answer a press")
+                }
+            }, 1500)
+        }
         try { l.onKey(scan, keyCode, down, d.held) } catch (_: Exception) {
             // PlusKey can't be reached: give the press back and let go of everything.
             if (d.held && keyCode != 0) inject(keyCode, scan, down)
@@ -224,8 +260,20 @@ class WatchShell() : IWatchShell.Stub() {
             im!!.javaClass.getMethod("injectInputEvent", android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
                 .invoke(im, ev, 0) as Boolean
         }.getOrDefault(false)
-        if (!ok && !down) runCatching { ProcessBuilder("input", "keyevent", keyCode.toString()).start() }
+        if (!ok) {
+            if (!down) runCatching { ProcessBuilder("input", "keyevent", keyCode.toString()).start() }
+            failsafe("couldn't hand a press back to the watch (key $keyCode)")
+        }
     }
+
+    /** Whether pressing keys for the system works here (checked before holding anything). */
+    private fun canInject(): Boolean = runCatching {
+        val im = runCatching {
+            Class.forName("android.hardware.input.InputManagerGlobal").getMethod("getInstance").invoke(null)
+        }.getOrNull() ?: Class.forName("android.hardware.input.InputManager").getMethod("getInstance").invoke(null)
+        im!!.javaClass.getMethod("injectInputEvent", android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
+        true
+    }.getOrDefault(false)
 
     /** EVIOCGRAB: the system stops getting events from this device while we hold it open. */
     private fun grab(fd: FileDescriptor): Boolean = runCatching {

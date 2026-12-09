@@ -26,6 +26,8 @@ import kotlinx.coroutines.launch
 private fun editWatch(scope: kotlinx.coroutines.CoroutineScope, f: (WatchConfig) -> WatchConfig) =
     scope.launch { PhoneWatch.store.edit(f) }
 
+private fun ctxApp() = com.pluskey.flow.FlowEngine.app
+
 @Composable
 private fun Hint(t: String) = Text(t, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
@@ -46,6 +48,13 @@ fun WatchScreen() {
         Hint("Map your watch's buttons here or on the watch itself; changes on either side show up on the other.")
         val wv by PhoneWatch.watchVersion.collectAsState()
         wv?.buttons?.takeIf { it.isNotEmpty() }?.let { Text("Watch buttons: $it", style = MaterialTheme.typography.bodyMedium) }
+        if (wv?.buttons?.startsWith("held") == true) TextButton({
+            scope.launch {
+                note = if (com.pluskey.watch.WatchLink.send(ctxApp(), com.pluskey.watch.WatchPaths.RELEASE) > 0)
+                    "Told the watch to let go of its buttons. Turn holding back on in PlusKey → Settings on the watch."
+                else "Watch isn't connected"
+            }
+        }) { Text("Release watch buttons", color = MaterialTheme.colorScheme.error) }
         val log by PhoneWatch.log.collectAsState()
         if (log.isNotEmpty()) {
             Text("Requests from the watch", style = MaterialTheme.typography.labelLarge)

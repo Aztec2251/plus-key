@@ -12,4 +12,6 @@ interface IWatchShell {
     void inject(int keyCode, int scan, boolean down) = 3;
     void stop() = 4;
     String exec(String cmd) = 5;
+    /** PlusKey got a press (sent for every onKey), so the watchdog knows it's alive. */
+    void ack() = 6;
 }

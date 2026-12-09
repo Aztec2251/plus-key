@@ -29,6 +29,8 @@ object WatchPaths {
     const val PING = "/pluskey/ping"
     /** Watch's recent button/request log (JSON list of lines), for the phone's Watch page. */
     const val WATCH_LOG = "/pluskey/watch_log"
+    /** Phone → watch: stop holding buttons (emergency off). */
+    const val RELEASE = "/pluskey/release"
     /** Channel phone → watch carrying a new watch APK. */
     const val APK = "/pluskey/apk"
     /** Watch → phone: how an update went (plain text). */

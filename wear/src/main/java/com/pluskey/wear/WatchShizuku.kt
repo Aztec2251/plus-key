@@ -49,8 +49,11 @@ object WatchShizuku {
 
     private val keys = object : IWatchKeys.Stub() {
         override fun onKey(scan: Int, keyCode: Int, down: Boolean, held: Boolean) {
+            shell?.let { s -> runCatching { s.ack() } }
             main.post { onKey(scan, keyCode, down, held) }
         }
+
+        override fun onLog(text: String) { main.post { WLog.add("shizuku: $text") } }
     }
 
     private val conn = object : ServiceConnection {
@@ -61,7 +64,7 @@ object WatchShizuku {
             shell = s
             state.value = State.READY
             Thread {
-                runCatching { pushTaken(s); report.value = s.start(keys); WLog.add("shizuku started:\n" + report.value) }
+                runCatching { pushTaken(s); report.value = s.start(keys) }
                     .onFailure { report.value = "Couldn't start: ${it.message}" }
                 W.scope.launch { SelfUpdate.publishVersion(app) }
             }.start()
@@ -74,6 +77,7 @@ object WatchShizuku {
 
     fun init(ctx: Context) {
         app = ctx.applicationContext
+        hold.value = prefs.getBoolean("hold", true)
         Shizuku.addBinderReceivedListenerSticky { main.post { refresh() } }
         Shizuku.addBinderDeadListener { shell = null; binding = false; main.post { refresh() } }
         Shizuku.addRequestPermissionResultListener { _, _ -> main.post { refresh() } }
@@ -107,16 +111,29 @@ object WatchShizuku {
         Thread { runCatching { pushTaken(s) } }.start()
     }
 
+    /** "Hold buttons" (watch Settings): off = never take a button over, just watch. */
+    val hold = MutableStateFlow(true)
+    private val prefs by lazy { app.getSharedPreferences("shizuku", Context.MODE_PRIVATE) }
+
+    fun setHold(on: Boolean) {
+        prefs.edit().putBoolean("hold", on).apply()
+        hold.value = on
+        WLog.add(if (on) "holding buttons turned on" else "holding buttons turned off: buttons do their own job again")
+        sync()
+        W.scope.launch { SelfUpdate.publishVersion(app) }
+    }
+
     private fun pushTaken(s: IWatchShell) {
         val cfg = W.store.current
-        val mapped = cfg.keys.filter { k -> cfg.bindings.any { it.keyId == k.id && it.action.type != WatchActionType.NONE } }
+        val mapped = if (!hold.value) emptyList()
+            else cfg.keys.filter { k -> cfg.bindings.any { it.keyId == k.id && it.action.type != WatchActionType.NONE } }
         s.setTaken(mapped.map { it.scanCode }.filter { it != 0 }.toIntArray(),
             mapped.filter { it.scanCode == 0 }.map { it.keyCode }.toIntArray(), WatchRecorder.active)
     }
 
     /** One-line state for the phone's Watch page. */
     fun summary(): String = when (state.value) {
-        State.READY -> "held by PlusKey (Shizuku)"
+        State.READY -> if (hold.value) "held by PlusKey (Shizuku)" else "Shizuku connected, holding turned off"
         State.NEEDS_PERMISSION -> "Shizuku is running; allow PlusKey in it"
         State.CONNECTING -> "connecting to Shizuku"
         State.OFF -> if (WatchKeyService.instance != null) "accessibility only (start Shizuku on the watch to stop their own actions)"
