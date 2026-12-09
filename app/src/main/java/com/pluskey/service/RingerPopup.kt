@@ -16,8 +16,8 @@ import androidx.core.graphics.PathParser
 import kotlin.math.pow
 
 /**
- * After a ringer button action: a glass pill by the key with the three modes (sound, vibrate, silent) in the
- * ColorOS style, the blue circle sliding from the old mode to the new one. Not touchable; fades on its own.
+ * After a ringer button action: the new mode's ColorOS-style icon (sound, vibrate, silent) in a blue circle by
+ * the key, swapping from the old one. Not touchable; goes back into the key on its own.
  */
 class RingerPopup(private val ctx: Context) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
@@ -42,7 +42,7 @@ class RingerPopup(private val ctx: Context) {
             if (runCatching { wm.addView(nv, lp) }.isFailure) return
             view = nv
         }
-        // Pressed again while showing: the circle carries on from where it is, the pill stays up.
+        // Pressed again while showing: it stays up and swaps from the icon it shows now.
         val already = anim?.isRunning == true
         v.from = if (already) v.pos else from.toFloat()
         v.to = to.toFloat()
@@ -112,37 +112,27 @@ class RingerPopup(private val ctx: Context) {
                 android.view.Surface.ROTATION_180 -> { ax = w; ay = h - h * k; nx = -1f; ny = 0f }
                 else -> { ax = 0f; ay = h * k; nx = 1f; ny = 0f }
             }
-            val cell = 62f * dp; val pad = 6f * dp
-            val pwid = cell * 3 + pad * 2; val phgt = cell + pad * 2
-            // Appears with a little spring, sliding out from the key; fades at the end.
-            vis = appearFrom + (1f - appearFrom) * back(seg(t, 0f, 260f))
-            val fade = 1f - seg(t, TOTAL - 250f, TOTAL)
+            val r = 28f * dp
+            // Grows out of the key with a spring, popping out to just beside it; at the end it shrinks back in.
+            vis = appearFrom + (1f - appearFrom) * back(seg(t, 0f, 380f))
+            val shrink = (seg(t, TOTAL - 320f, TOTAL)).let { it * it }
+            val grow = vis * (1f - shrink)
             val gap = 14f * dp
-            val slide = (1f - vis) * -24f * dp
-            var cx = ax + nx * (gap + pwid / 2f + slide); var cy = ay + ny * (gap + phgt / 2f + slide)
+            var cx = ax + nx * (gap + r) * grow; var cy = ay + ny * (gap + r) * grow
             val m = 10f * dp
-            cx = cx.coerceIn(pwid / 2f + m, w - pwid / 2f - m); cy = cy.coerceIn(phgt / 2f + m, h - phgt / 2f - m)
-            val a = (vis.coerceIn(0f, 1f)) * fade
-            if (a <= 0f) return
-            val sc = 0.85f + 0.15f * vis
-            c.save(); c.translate(cx, cy); c.scale(sc, sc)
-            // Dark glass, a hairline edge.
-            rect.set(-pwid / 2f, -phgt / 2f, pwid / 2f, phgt / 2f)
-            fill.color = alpha(0xF02A2B31.toInt(), a)
-            c.drawRoundRect(rect, phgt / 2f, phgt / 2f, fill)
-            line.strokeWidth = 1f * dp; line.color = alpha(0x22FFFFFF, a)
-            c.drawRoundRect(rect, phgt / 2f, phgt / 2f, line)
-            // The blue circle slides to the new mode, overshooting a touch.
-            pos = from + (to - from) * back(seg(t, 120f, 470f))
-            val slotX = { i: Float -> -pwid / 2f + pad + cell / 2f + i * cell }
-            fill.color = alpha(0xFF5D79F7.toInt(), a)
-            c.drawCircle(slotX(pos), 0f, cell / 2f - 2f * dp, fill)
-            for (i in 0..2) {
-                // White when the circle is over it, grey otherwise.
-                val near = (1f - kotlin.math.abs(pos - i) * 1.6f).coerceIn(0f, 1f)
-                val col = android.graphics.Color.rgb((0x9A + (0xFF - 0x9A) * near).toInt(), (0x9B + (0xFF - 0x9B) * near).toInt(), (0xA0 + (0xFF - 0xA0) * near).toInt())
-                icon(c, i, slotX(i.toFloat()), 0f, 26f * dp, alpha(col or 0xFF000000.toInt(), a))
-            }
+            cx = cx.coerceIn(r + m, w - r - m); cy = cy.coerceIn(r + m, h - r - m)
+            val a = (grow * 3f).coerceIn(0f, 1f)
+            if (grow <= 0.001f) return
+            c.save(); c.translate(cx, cy); c.scale(grow, grow)
+            // Just the mode: a blue circle with its white icon. On a change the old icon shrinks away as the new one pops in.
+            fill.color = alpha(0x55000000, a); c.drawCircle(0f, 1.5f * dp, r + 1.5f * dp, fill)
+            fill.color = alpha(0xFF5D79F7.toInt(), a); c.drawCircle(0f, 0f, r, fill)
+            val swap = seg(t, 60f, 360f)
+            pos = if (swap >= 0.5f) to else from
+            val oldK = 1f - easeOut((swap * 2f).coerceAtMost(1f))
+            val newK = if (from == to) 1f else back(((swap - 0.5f) * 2f).coerceIn(0f, 1f))
+            if (from != to && oldK > 0f) icon(c, from.toInt(), 0f, 0f, 26f * dp * oldK, alpha(0xFFFFFFFF.toInt(), a * oldK))
+            if (newK > 0f) icon(c, to.toInt(), 0f, 0f, 26f * dp * newK, alpha(0xFFFFFFFF.toInt(), a))
             c.restore()
         }
 
