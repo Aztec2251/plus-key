@@ -117,7 +117,6 @@ private enum class Page(val label: String, val icon: Int, val about: String = ""
     SETTINGS("Settings", R.drawable.ic_t_settings, "Look, vibration, music, backup and tools"),
     BATTERY("Battery", R.drawable.ic_t_charging, "Charging, idle saver, limits per app"),
     REFRESH("Refresh rate", R.drawable.ic_t_monitor, "60 Hz or high, per app and for system UI"),
-    WATCH("Watch", R.drawable.ic_t_watch, "Map your Wear OS watch's buttons"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -184,7 +183,6 @@ private fun Screen(tick: Int) {
                 }
                 Page.BATTERY -> BatteryDashboard()
                 Page.REFRESH -> RefreshScreen()
-                Page.WATCH -> WatchScreen()
             }
             Spacer(Modifier.height(if (keyboard) 8.dp else 96.dp))
         }
