@@ -50,6 +50,7 @@ import com.pluskey.model.RefreshConfig
 import com.pluskey.model.Store
 import com.pluskey.shell.AppOps
 import com.pluskey.toggles.RefreshRate
+import kotlinx.coroutines.launch
 
 private fun saveRefresh(f: (RefreshConfig) -> RefreshConfig) {
     Store.update { it.copy(refresh = f(it.refresh)) }
@@ -99,6 +100,19 @@ fun RefreshScreen() {
 
     IconSection(R.drawable.ic_t_monitor, "Refresh rate per app") {
         SwitchRow("Turn on", r.enabled) { v -> saveRefresh { it.copy(enabled = v) } }
+        // Eco mode lowers every rate to its cap (only the pulled-down shade escapes it): say so plainly.
+        val eco by com.pluskey.toggles.EcoMode.state.collectAsState()
+        if (eco && cfg.eco.refreshCap > 0) Column(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                .padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text("Eco mode is on, so every app is capped at ${cfg.eco.refreshCap} Hz.", style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold)
+            Text(if (cfg.eco.autoBelow > 0) "It turns on by itself at ${cfg.eco.autoBelow}% battery. You can change that, or the cap, on the Battery page."
+                else "Its cap can be changed on the Battery page.", style = MaterialTheme.typography.bodySmall)
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            OutlinedButton({ scope.launch { com.pluskey.toggles.EcoMode.userOff(); com.pluskey.toggles.EcoMode.set(false) } }) { Text("Turn Eco mode off") }
+        }
         Hint("Uses OnePlus's own display service, the same one games use to ask for their rate. It switches the " +
             "moment you open an app and goes up to 165 Hz.")
         Row(verticalAlignment = Alignment.CenterVertically) {

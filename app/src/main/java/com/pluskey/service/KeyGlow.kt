@@ -139,8 +139,14 @@ half4 main(float2 xy) {
 
     fun release() {
         if (view == null || held) return
-        animateTo(0f, Store.current.look.lightOutMs.coerceIn(0, 5000).toLong()) { remove() }
+        val ms = Store.current.look.lightOutMs.coerceIn(0, 5000).toLong()
+        animateTo(0f, ms) { remove() }
+        // Belt and braces: a faded-out overlay left on screen would still count as PlusKey being on screen
+        // (to the refresh rate, for one), so it goes even if the fade never finishes.
+        safety.removeCallbacks(sweep); safety.postDelayed(sweep, ms + 1500)
     }
+    private val safety = android.os.Handler(android.os.Looper.getMainLooper())
+    private val sweep = Runnable { if (!held && level < 0.02f && anim?.isRunning != true) remove() }
 
     private fun animateTo(target: Float, ms: Long, done: () -> Unit) {
         anim?.cancel()

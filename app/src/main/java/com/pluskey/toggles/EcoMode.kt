@@ -85,11 +85,28 @@ object EcoMode {
         lastPlugged = s.plugged
         when {
             e.autoBelow > 0 && !s.plugged && s.level <= e.autoBelow && !on && was == false && !declined ->
-                FlowEngine.scope.launch { set(true, auto = true) }
+                FlowEngine.scope.launch { if (set(true, auto = true).ok) tellAutoOn(e.autoBelow, e.refreshCap) }
             e.offWhenCharging && s.plugged && was == false && on && Toggles.flag(AUTO) ->
                 FlowEngine.scope.launch { set(false) }
         }
         if (s.plugged) declined = false
+    }
+
+    /** A notification when Eco turns itself on, so its refresh cap and other changes never come as a surprise. */
+    private fun tellAutoOn(level: Int, cap: Int) {
+        val app = com.pluskey.flow.FlowEngine.app
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return
+        nm.createNotificationChannel(android.app.NotificationChannel("battery_info", "Battery reports", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val text = "Battery reached $level%." + (if (cap > 0) " Refresh rate is capped at $cap Hz until it's off." else "") +
+            " It turns off when you charge, or tap to change it."
+        val open = app.packageManager.getLaunchIntentForPackage(app.packageName)
+        val n = android.app.Notification.Builder(app, "battery_info").setSmallIcon(com.pluskey.R.drawable.ic_launcher_mono)
+            .setContentTitle("Eco mode turned on").setContentText(text).setStyle(android.app.Notification.BigTextStyle().bigText(text))
+            .setAutoCancel(true)
+            .apply { open?.let { setContentIntent(android.app.PendingIntent.getActivity(app, 7410, it, android.app.PendingIntent.FLAG_IMMUTABLE)) } }
+            .build()
+        runCatching { nm.notify(7410, n) }
     }
 
     /** Turned off by hand while below the level: don't turn straight back on until the next charge. */
