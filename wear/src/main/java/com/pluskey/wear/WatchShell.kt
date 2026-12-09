@@ -87,37 +87,89 @@ class WatchShell() : IWatchShell.Stub() {
         val evSize = if (Process.is64Bit()) 24 else 16
         val typeOff = evSize - 8
 
-        File("/dev/input").listFiles { f -> f.name.startsWith("event") }
-            ?.sortedBy { it.name.removePrefix("event").toIntOrNull() ?: 0 }
-            ?.forEach { f ->
-                val sys = File("/sys/class/input/${f.name}/device")
-                val name = sys.resolve("name").readOrNull() ?: f.name
-                val keys = sys.resolve("capabilities/key").readOrNull() ?: "0"
-                val rel = sys.resolve("capabilities/rel").readOrNull() ?: "0"
-                val abs = sys.resolve("capabilities/abs").readOrNull() ?: "0"
-                if (keys.replace(" ", "").trimStart('0').isEmpty()) return@forEach
-                // Only grab pure button devices: never the touchscreen or the crown's turning (rel/abs axes).
-                val pure = rel.replace(" ", "").trimStart('0').isEmpty() && abs.replace(" ", "").trimStart('0').isEmpty()
-                val stream = runCatching { FileInputStream(f) }.getOrElse {
-                    lines += "$name: can't open"; return@forEach
-                }
-                val keymap = layouts[f.path] ?: layouts["*"] ?: emptyMap()
-                val wanted = takeAll || (0 until 0x2ff).any { c ->
-                    hasKey(keys, c) && (c in takenScans || (keymap[c] ?: 0).let { it != 0 && it in takenCodes })
-                }
-                // Never hold a device whose keys we can't hand back (no key layout).
-                val held = pure && wanted && keymap.isNotEmpty() && grab(stream.fd)
-                val d = Dev(f.path, name, stream, held, keymap)
-                devs += d
-                lines += "$name: " + when {
-                    held -> "held"
-                    !pure -> "watching only (shares the crown or screen)"
-                    !wanted -> "not needed"
-                    else -> "watching only (couldn't hold)"
-                }
-                thread(name = "keys-${f.name}", isDaemon = true) { read(d, gen, evSize, typeOff) }
-            } ?: lines.add("Can't list /dev/input")
+        val infos = deviceInfo()
+        if (infos.isEmpty()) lines += "No input devices found (getevent -p and /dev/input both empty)"
+        val noOpen = mutableListOf<String>()
+        infos.forEach { info ->
+            val label = "${info.path.substringAfterLast('/')} ${info.name}"
+            if (info.keys.isEmpty()) { lines += "$label: no buttons"; return@forEach }
+            // Only hold pure button devices: never the touchscreen or the crown's turning (rel/abs axes).
+            val pure = !info.axes
+            val keymap = layouts[info.path] ?: layouts["*"] ?: emptyMap()
+            val wanted = takeAll || info.keys.any { c -> c in takenScans || (keymap[c] ?: 0).let { it != 0 && it in takenCodes } }
+            val stream = runCatching { FileInputStream(info.path) }.getOrElse { e ->
+                lines += "$label: can't open (${e.message}), watching with getevent"
+                noOpen += info.path
+                return@forEach
+            }
+            // Never hold a device whose keys we can't hand back (no key layout).
+            val held = pure && wanted && keymap.isNotEmpty() && grab(stream.fd)
+            val d = Dev(info.path, info.name, stream, held, keymap)
+            devs += d
+            lines += "$label (keys ${info.keys.take(6).joinToString()}): " + when {
+                held -> "HELD"
+                !wanted -> "not needed"
+                !pure -> "watching only (shares the crown or screen)"
+                keymap.isEmpty() -> "watching only (no key layout)"
+                else -> "watching only (couldn't hold it)"
+            }
+            thread(name = "keys-${info.path.substringAfterLast('/')}", isDaemon = true) { read(d, gen, evSize, typeOff) }
+        }
+        if (noOpen.isNotEmpty()) getevent(noOpen, gen, layouts)
         return lines.joinToString("\n")
+    }
+
+    private class Info(val path: String, val name: String, val keys: List<Int>, val axes: Boolean)
+
+    /** Every input device with its buttons, from getevent (works even where sysfs is closed to the shell). */
+    private fun deviceInfo(): List<Info> {
+        val out = mutableListOf<Info>()
+        val text = runCatching { exec("getevent -p") }.getOrDefault("")
+        var path: String? = null; var name = ""; val keys = mutableListOf<Int>(); var axes = false; var section = ""
+        fun flush() { path?.let { out += Info(it, name, keys.toList(), axes) }; path = null; name = ""; keys.clear(); axes = false; section = "" }
+        text.lineSequence().forEach { raw ->
+            val line = raw.trim()
+            when {
+                line.startsWith("add device") -> { flush(); path = line.substringAfter(": ").trim() }
+                line.startsWith("name:") -> name = line.substringAfter("name:").trim().trim('"')
+                line.startsWith("KEY (0001):") -> { section = "KEY"; keys += hexes(line.substringAfter("):")) }
+                line.startsWith("REL (0002):") || line.startsWith("ABS (0003):") -> { section = "AXES"; axes = true }
+                Regex("^[A-Z]+ \\(").containsMatchIn(line) -> section = line.substringBefore(' ')
+                section == "KEY" -> keys += hexes(line)
+            }
+        }
+        flush()
+        if (out.isNotEmpty()) return out.sortedBy { it.path }
+        // Fallback: sysfs.
+        File("/dev/input").listFiles { f -> f.name.startsWith("event") }?.sortedBy { it.name }?.forEach { f ->
+            val sys = File("/sys/class/input/${f.name}/device")
+            val caps = sys.resolve("capabilities/key").readOrNull() ?: ""
+            val k = (0 until 0x2ff).filter { hasKey(caps, it) }
+            val ax = listOf("rel", "abs").any { (sys.resolve("capabilities/$it").readOrNull() ?: "0").replace(" ", "").trimStart('0').isNotEmpty() }
+            out += Info(f.path, sys.resolve("name").readOrNull() ?: f.name, k, ax)
+        }
+        return out
+    }
+
+    private fun hexes(s: String) = s.trim().split(Regex("\\s+")).mapNotNull { it.trimEnd('*').toIntOrNull(16) }
+
+    /** Watches devices we can't open ourselves through getevent (can't hold them, but presses are seen). */
+    private fun getevent(paths: List<String>, gen: Int, layouts: Map<String, Map<Int, Int>>) {
+        val p = runCatching { ProcessBuilder(listOf("getevent", "-q") + paths).redirectErrorStream(true).start() }.getOrNull() ?: return
+        val re = Regex("""^(/dev/input/event\d+): ([0-9a-f]{4}) ([0-9a-f]{4}) ([0-9a-f]{8})""")
+        thread(name = "getevent", isDaemon = true) {
+            runCatching {
+                p.inputStream.bufferedReader().forEachLine { line ->
+                    if (gen != generation) { p.destroy(); return@forEachLine }
+                    val m = re.find(line.trim()) ?: return@forEachLine
+                    val (dev, t, c, v) = m.destructured
+                    val code = c.toInt(16); val value = v.toLong(16).toInt()
+                    if (t.toInt(16) != 1 || value == 2 || code in 0x140..0x14f) return@forEachLine
+                    val km = layouts[dev] ?: layouts["*"] ?: emptyMap()
+                    onKey(Dev(dev, dev, FileInputStream(FileDescriptor()), false, km), code, value == 1)
+                }
+            }
+        }
     }
 
     private fun read(d: Dev, gen: Int, evSize: Int, typeOff: Int) {

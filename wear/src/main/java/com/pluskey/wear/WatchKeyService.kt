@@ -42,6 +42,16 @@ class WatchKeyService : AccessibilityService() {
         if (event.scanCode != 0) WatchShizuku.sawByAccessibility(event.scanCode)
         if (event.repeatCount == 0) WLog.add("accessibility: key ${event.keyCode} scan ${event.scanCode} " +
             (if (event.action == KeyEvent.ACTION_DOWN) "down" else "up"))
+        if (event.keyCode == KeyEvent.KEYCODE_POWER) {
+            // Wear OS shows apps the power button going down but keeps the release to itself, so each down
+            // counts as a whole short press here (long presses of it can't be told apart without Shizuku).
+            if (event.action != KeyEvent.ACTION_DOWN) return false
+            if (event.repeatCount > 0) return false
+            val up = KeyEvent(event.downTime, event.eventTime + 40, KeyEvent.ACTION_UP, event.keyCode, 0, event.metaState,
+                event.deviceId, event.scanCode, event.flags, event.source)
+            return if (WatchRecorder.handle(event)) { WatchRecorder.handle(up); true }
+            else engine.onKeyEvent(event).also { engine.onKeyEvent(up) }
+        }
         if (WatchRecorder.handle(event)) return true
         return engine.onKeyEvent(event)
     }
