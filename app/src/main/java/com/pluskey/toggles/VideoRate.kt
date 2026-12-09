@@ -25,9 +25,36 @@ import android.os.Looper
  */
 object VideoRate {
     const val FLAG = "video60"
+    const val FEED_FLAG = "feed60"
     const val RATE = 60
 
     val on get() = Toggles.flag(FLAG)
+    /** Second switch: short-video feeds (Reels, TikTok, Shorts…) in the apps below. */
+    val feedOn get() = Toggles.flag(FEED_FLAG)
+    val any get() = on || feedOn
+
+    /** Scrolling apps with video feeds. In these, any sound that isn't music counts as a video playing. */
+    val FEED_APPS = setOf(
+        "com.instagram.android", "com.instagram.barcelona", "com.zhiliaoapp.musically", "com.ss.android.ugc.trill",
+        "com.google.android.youtube", "com.facebook.katana", "com.facebook.lite", "com.snapchat.android",
+        "com.twitter.android", "com.reddit.frontpage", "com.pinterest", "com.linkedin.android",
+    )
+
+    /** 60 Hz right now: a video is playing and you aren't scrolling. */
+    val low get() = playing && !boosted
+    @Volatile private var boosted = false
+
+    /**
+     * Something scrolled in the app in front: back to its full rate at once so the swipe is smooth, and down
+     * to 60 again a moment after it stops.
+     */
+    fun onScroll() {
+        if (!playing) return
+        main.removeCallbacks(unboost)
+        main.postDelayed(unboost, 1200)
+        if (!boosted) { boosted = true; RefreshRate.revoteCurrent() }
+    }
+    private val unboost = Runnable { if (boosted) { boosted = false; RefreshRate.revoteCurrent() } }
 
     @Volatile var playing = false
         private set
@@ -61,7 +88,7 @@ object VideoRate {
     }
 
     private val check = Runnable {
-        val now = on && detect()
+        val now = any && detect()
         if (now != playing) {
             playing = now
             RefreshRate.revoteCurrent()
@@ -71,6 +98,17 @@ object VideoRate {
     private fun detect(): Boolean {
         val c = app ?: return false
         val am = c.getSystemService(AudioManager::class.java)
+        val fg0 = foreground
+        // Feeds: Reels and the like rarely say "video", but they're never music: any sound that isn't music or
+        // speech (so Spotify or a podcast in the background doesn't count), while one of these apps is in front.
+        if (feedOn && fg0 in FEED_APPS && runCatching {
+                am.activePlaybackConfigurations.any {
+                    val ct = it.audioAttributes.contentType
+                    ct != AudioAttributes.CONTENT_TYPE_MUSIC && ct != AudioAttributes.CONTENT_TYPE_SPEECH &&
+                        it.audioAttributes.usage == AudioAttributes.USAGE_MEDIA && started(it)
+                }
+            }.getOrDefault(false)) return true
+        if (!on) return false
         val film = runCatching {
             am.activePlaybackConfigurations.any {
                 it.audioAttributes.contentType == AudioAttributes.CONTENT_TYPE_MOVIE && started(it)
@@ -99,10 +137,11 @@ object VideoRate {
         c.packageManager.getApplicationInfo(pkg, 0).category == ApplicationInfo.CATEGORY_AUDIO
     }.getOrDefault(false)
 
-    suspend fun set(enable: Boolean): Toggles.Result {
-        Toggles.setFlag(FLAG, enable)
+    suspend fun set(enable: Boolean, feed: Boolean = false): Toggles.Result {
+        Toggles.setFlag(if (feed) FEED_FLAG else FLAG, enable)
+        com.pluskey.service.KeyService.instance?.let { s -> main.post { s.updateEvents() } }
+        if (!any && playing) { playing = false; boosted = false; RefreshRate.revoteCurrent() }
         recheck()
-        if (!enable && playing) { playing = false; RefreshRate.revoteCurrent() }
         return Toggles.Result(true, if (enable) "on" else "off")
     }
 }

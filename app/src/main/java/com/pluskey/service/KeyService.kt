@@ -83,6 +83,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         engine = KeyEngine(this)
         media = Media(this, this)
         KeyHub.engine = engine
+        updateEvents()
         ShizukuBridge.refresh()
         lockMedia = LockMedia(this, scope)
         registerReceiver(screenOn, android.content.IntentFilter(Intent.ACTION_SCREEN_ON))
@@ -128,6 +129,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
                 windowCheck.removeCallbacks(checkTopWindow)
                 windowCheck.post(checkTopWindow)
             }
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> if (event.packageName?.toString() == foreground) com.pluskey.toggles.VideoRate.onScroll()
             // An app can close without the screen behind it announcing itself (e.g. after a
             // force stop), so re-check which app window is actually on top, once things settle.
             AccessibilityEvent.TYPE_WINDOWS_CHANGED -> {
@@ -136,6 +138,14 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
                 windowCheck.postAtFrontOfQueue(checkTopWindow)
             }
         }
+    }
+
+    /** Scroll events only while a 60 Hz video switch is on (they're frequent; no need to hear them otherwise). */
+    fun updateEvents() {
+        val info = serviceInfo ?: return
+        val base = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        val want = if (com.pluskey.toggles.VideoRate.any) base or AccessibilityEvent.TYPE_VIEW_SCROLLED else base
+        if (info.eventTypes != want) { info.eventTypes = want; serviceInfo = info }
     }
 
     private val windowCheck = android.os.Handler(android.os.Looper.getMainLooper())
@@ -153,7 +163,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     /** Per-app refresh rate: the notification shade / lock screen and home screens count as system UI. */
     private fun refreshForTop() {
         if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on && !com.pluskey.toggles.EcoMode.on &&
-            !com.pluskey.toggles.VideoRate.on) return
+            !com.pluskey.toggles.VideoRate.any) return
         val screenH = resources.displayMetrics.heightPixels
         val keyguard = getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked
         // The shade and quick settings are one tall system window from System UI. Its title is checked first
@@ -175,7 +185,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     private fun rateFor(pkg: String, shade: Boolean) {
         if (!Store.current.refresh.enabled && !com.pluskey.toggles.GamingMode.on && !com.pluskey.toggles.EcoMode.on &&
-            !com.pluskey.toggles.VideoRate.on) return
+            !com.pluskey.toggles.VideoRate.any) return
         com.pluskey.toggles.RefreshRate.onWindow(pkg, pkg in launcherPkgs, shade)
     }
 

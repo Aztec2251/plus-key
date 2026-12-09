@@ -107,6 +107,12 @@ fun RefreshScreen() {
         Hint("While the app in front plays a video, it drops to 60 Hz to save battery (videos don't use more), then goes " +
             "straight back when it stops or you leave. Works even with per-app rates off. Muted autoplay videos don't count. " +
             "Also a toggle on the Toggles page.")
+        var feed by remember { mutableStateOf(com.pluskey.toggles.VideoRate.feedOn) }
+        SwitchRow("60 Hz for Reels and video feeds", feed) { v -> feed = v; vScope.launch { com.pluskey.toggles.VideoRate.set(v, feed = true) } }
+        Hint("Instagram, TikTok, YouTube Shorts, Facebook, Snapchat, X, Reddit, Threads, Pinterest and LinkedIn: while a clip " +
+            "plays there, 60 Hz. Music or podcasts playing in the background don't count. With either switch on, the moment you " +
+            "scroll it goes straight back to full speed so swiping stays smooth, and drops again a second after you stop. " +
+            "Also a toggle on the Toggles page.")
         // Eco mode lowers every rate to its cap (only the pulled-down shade escapes it): say so plainly.
         val eco by com.pluskey.toggles.EcoMode.state.collectAsState()
         if (eco && cfg.eco.refreshCap > 0) Column(

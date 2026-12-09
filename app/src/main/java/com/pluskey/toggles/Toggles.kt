@@ -151,6 +151,7 @@ object Toggles {
             return EcoMode.set(v)
         }
         Regex("""^\s*@app\s+video60\s+(on|off)\s*$""").find(cmd)?.let { return VideoRate.set(it.groupValues[1] == "on") }
+        Regex("""^\s*@app\s+feed60\s+(on|off)\s*$""").find(cmd)?.let { return VideoRate.set(it.groupValues[1] == "on", feed = true) }
         appCommand(cmd)?.let { return it }
         flowCommand(cmd)?.let { return it }
         if (!ShizukuBridge.awaitReady()) return Result(false, "Shizuku isn't connected")
@@ -260,6 +261,11 @@ object Toggles {
             title = "60 Hz for videos", icon = TileIcon.MONITOR, offIcon = TileIcon.MONITOR_X,
             onCmd = "@app video60 on", offCmd = "@app video60 off",
             statusCmd = "@app video60 status", onMatch = "on",
+        ),
+        Toggle(
+            title = "60 Hz for Reels & feeds", icon = TileIcon.MONITOR, offIcon = TileIcon.MONITOR_X,
+            onCmd = "@app feed60 on", offCmd = "@app feed60 off",
+            statusCmd = "@app feed60 status", onMatch = "on",
         ),
         Toggle(
             title = "Eco mode", icon = TileIcon.LEAF, offIcon = TileIcon.LEAF_X,

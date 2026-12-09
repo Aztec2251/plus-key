@@ -169,7 +169,7 @@ object RefreshRate {
 
     /** "60 Hz for videos": the app in front drops to 60 while it plays a video (Gaming mode's max rate wins). */
     private fun withVideo(want: Int, system: Boolean) =
-        if (VideoRate.playing && !system && !(GamingMode.on && Store.current.gaming.maxRefresh)) VideoRate.RATE else want
+        if (VideoRate.low && !system && !(GamingMode.on && Store.current.gaming.maxRefresh)) VideoRate.RATE else want
 
     /** A video started or stopped: vote the app in front again. */
     fun revoteCurrent() {
