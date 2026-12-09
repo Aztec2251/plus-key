@@ -64,10 +64,12 @@ class DropEgg(private val ctx: Context) {
     private companion object {
         const val POP = 1500f      // pill starts popping out of the edge
         const val ROLL = 2500f     // starts rolling down the ramp
-        const val FLY = 4100f      // leaves the end of the ramp
-        const val LAND = 4900f     // hits the floor
-        const val SETTLE = 6000f   // standing upright
-        const val END = 8200f
+        const val FLY = 4500f      // leaves the end of the ramp
+        const val LAND = 5300f     // hits the floor
+        const val SETTLE = 6400f   // standing upright
+        const val END = 8600f
+        /** Steps along the ramp for measuring distance on it. */
+        const val N = 200
         /** How much bigger the pill is once it has finished bouncing. */
         const val GROW = 1.75f
 
@@ -109,14 +111,15 @@ class DropEgg(private val ctx: Context) {
         private var u = 1f; private var ru = 1f; private var pw = 0f; private var ph = 0f; private var rr = 0f; private var half = 0f
         private var keyY = 0f; private var lx = 0f; private var floor = 0f
         private val px = FloatArray(4); private val py = FloatArray(4)
-        private val arc = FloatArray(61)
-        private var th0 = 0f; private var reff = 1f
+        private val arc = FloatArray(N + 1)
+        /** The pill's roll angle on the ramp for each millisecond of [ROLL]..[FLY], from a small physics run. */
+        private var rollTab = FloatArray(0)
 
         private fun setup(w: Float, h: Float) {
             if (w == forW && h == forH) return
             forW = w; forH = h
             // The pill is the logo: 24 × 44 icon units, outline 5.5, plus 11 wide.
-            // Small while it rolls (so it turns over many times on the ramp); grows to full logo size as it bounces.
+            // Small while it rolls (so it turns over several times on the ramp); grows to full logo size as it bounces.
             u = minOf(w, h) * 0.16f / 44f
             ru = minOf(w, h) * 0.28f / 44f
             pw = 24f * u; ph = 44f * u; rr = pw / 2f; half = (ph - pw) / 2f
@@ -129,36 +132,98 @@ class DropEgg(private val ctx: Context) {
             px[2] = 0.20f * w; py[2] = keyY + 0.20f * h
             px[3] = 0.40f * w; py[3] = keyY + 0.25f * h
             arc[0] = 0f
-            for (i in 1..60) arc[i] = arc[i - 1] + kotlin.math.hypot(bez(i / 60f, px) - bez((i - 1) / 60f, px), bez(i / 60f, py) - bez((i - 1) / 60f, py))
-            // Starts lying along the ramp; turns by distance over an in-between radius, so it tumbles like an oblong.
-            th0 = atan2(tan(0f, px), -tan(0f, py))
-            reff = rr + half * 0.55f
+            for (i in 1..N) arc[i] = arc[i - 1] + kotlin.math.hypot(bez(i.toFloat() / N, px) - bez((i - 1f) / N, px), bez(i.toFloat() / N, py) - bez((i - 1f) / N, py))
+            // Roll it with gravity (tuned so the ride takes FLY - ROLL), then stretch the run to exactly that long.
+            val want = (FLY - ROLL).toInt()
+            val g = (sim(1f).size.toFloat() / want).pow(2)
+            val run = sim(g)
+            rollTab = FloatArray(want + 1) { i -> run[minOf(run.size - 1, (i.toLong() * (run.size - 1) / want).toInt())] }
+        }
+
+        /**
+         * Rolls the pill down the ramp a millisecond at a time. Its speed comes from how far it has dropped
+         * (gravity), so it speeds up down the steep part; within each turn it slows as it stands up on an end
+         * and quickens as it falls flat again, like a tumbling football. Returns the roll angle per millisecond.
+         */
+        private fun sim(g: Float): FloatArray {
+            val out = ArrayList<Float>(4000)
+            var th = 0f
+            pose(0f)
+            val y0 = contactY
+            val v0 = kotlin.math.sqrt(g) * 8f
+            // Ground covered per radian, averaged over a turn: round ends plus the jump across the flat side.
+            val perRad = rr + 2f * half / Math.PI.toFloat()
+            while (out.size < 20000) {
+                pose(th)
+                if (contactS >= arc[N] - 0.01f) break
+                out += th
+                val v = kotlin.math.sqrt(v0 * v0 + 2f * g * maxOf(0f, contactY - y0))
+                th += v / perRad * (1f + 0.3f * cos(2f * poseAl))
+            }
+            if (out.isEmpty()) out += 0f
+            return out.toFloatArray()
         }
 
         private fun bez(u: Float, q: FloatArray): Float { val v = 1f - u; return v * v * v * q[0] + 3 * v * v * u * q[1] + 3 * v * u * u * q[2] + u * u * u * q[3] }
         private fun tan(u: Float, q: FloatArray): Float { val v = 1f - u; return 3 * v * v * (q[1] - q[0]) + 6 * v * u * (q[2] - q[1]) + 3 * u * u * (q[3] - q[2]) }
-        private fun arcAt(v: Float): Float { val f = v * 60f; val i = minOf(59, f.toInt()); return arc[i] + (arc[i + 1] - arc[i]) * (f - i) }
+
+        /** Position along the ramp curve (0..1) for a distance along it. */
+        private fun uAt(dist: Float): Float {
+            val d = dist.coerceIn(0f, arc[N])
+            var lo = 0; var hi = N
+            while (hi - lo > 1) { val m = (lo + hi) / 2; if (arc[m] < d) lo = m else hi = m }
+            val span = arc[hi] - arc[lo]
+            return (lo + if (span > 0f) (d - arc[lo]) / span else 0f) / N
+        }
+
+        // The pose worked out by [pose].
+        private var poseX = 0f; private var poseY = 0f; private var poseTh = 0f; private var poseAl = 0f
+        private var contactS = 0f; private var contactY = 0f
+
+        /**
+         * Where the pill is after rolling [roll] radians: a capsule tips over one round end at a time. Each half
+         * turn it pivots on its front end (the touching point moving along the ramp with it), lands flat, and
+         * the next pivot is on the other end, a body-length further on. Sets [poseX], [poseY], [poseTh] (drawing angle).
+         */
+        private fun pose(roll: Float) {
+            val k = kotlin.math.floor(roll / Math.PI).toFloat()
+            val al = roll - k * Math.PI.toFloat()
+            val s = 2f * half + rr + rr * roll + 2f * half * k
+            val v = uAt(s)
+            val tx0 = tan(v, px); val ty0 = tan(v, py); val l = kotlin.math.hypot(tx0, ty0)
+            val tx = tx0 / l; val ty = ty0 / l
+            // The end it is pivoting on sits one radius above the touching point.
+            val cx = bez(v, px) + ty * rr; val cy = bez(v, py) - tx * rr
+            // Its centre is half a body behind that end, swung forward by how far this half turn has gone.
+            val vx = -tx * half; val vy = -ty * half
+            val ca = cos(al); val sa = sin(al)
+            poseX = cx + vx * ca - vy * sa; poseY = cy + vx * sa + vy * ca
+            poseTh = atan2(tx, -ty) + roll
+            poseAl = al; contactS = s; contactY = bez(v, py)
+        }
 
         /** How far the pill reaches from its centre in direction (nx, ny) when turned [th]: what it rests on. */
         private fun reach(th: Float, nx: Float, ny: Float) = rr + half * kotlin.math.abs(sin(th) * nx - cos(th) * ny)
 
-        private fun rollU(t: Float) = easeIn(seg(t, ROLL, FLY))
+        private fun rollAt(t: Float) = rollTab[(t - ROLL).toInt().coerceIn(0, rollTab.size - 1)]
 
-        /** The pill's turn (radians) at time [t]: rolling, spinning through the air, then righting itself as it bounces. */
+        /** Turning speed (radians per ms) as it leaves the ramp, carried on through the air. */
+        private fun spin(): Float { pose(rollTab.last()); val a = poseTh; pose(rollTab[rollTab.size - 11]); return (a - poseTh) / 10f }
+
+        /** The pill's drawing angle at time [t]: rolling, spinning through the air, then righting itself as it bounces. */
         private fun theta(t: Float): Float {
-            if (t < FLY) return th0 + arcAt(rollU(t)) / reff
-            val thE = th0 + arc[60] / reff
-            val spin = 2f * arc[60] / reff / (FLY - ROLL) // its turning speed as it leaves the ramp
-            if (t < LAND) return thE + spin * (t - FLY)
-            val thL = thE + spin * (LAND - FLY)
+            if (t < FLY) { pose(rollAt(t)); return poseTh }
+            val w = spin()
+            pose(rollTab.last())
+            val thE = poseTh
+            // A little air drag on the spin.
+            fun air(dt: Float) = w * dt * (1f - 0.25f * dt / (LAND - FLY))
+            if (t < LAND) return thE + air(t - FLY)
+            val thL = thE + air(LAND - FLY)
             // Upright either way up (the logo looks the same turned half round), the next one along its spin.
             val upright = kotlin.math.ceil(thL / Math.PI + 0.5).toFloat() * Math.PI.toFloat()
             return thL + (upright - thL) * easeOut(seg(t, LAND, SETTLE))
         }
-
-        /** The pill's centre resting on the ramp at [v] (0..1 along it), turned [th]. */
-        private fun onRampX(v: Float, th: Float): Float { val tx = tan(v, px); val ty = tan(v, py); val l = kotlin.math.hypot(tx, ty); return bez(v, px) + ty / l * reach(th, ty / l, -tx / l) }
-        private fun onRampY(v: Float, th: Float): Float { val tx = tan(v, px); val ty = tan(v, py); val l = kotlin.math.hypot(tx, ty); return bez(v, py) - tx / l * reach(th, ty / l, -tx / l) }
 
         private fun scene(c: Canvas, w: Float, h: Float) {
             setup(w, h)
@@ -166,25 +231,25 @@ class DropEgg(private val ctx: Context) {
             // The key lights up, and stays lit until the pill is on its way.
             KeyGlow.paint(c, w, h, easeOut(seg(t, 0f, 700f)) * (1f - seg(t, 2600f, 3400f)), look)
             // The ramp draws itself out from the key in glowing white, and fades once the pill has landed.
-            ramp(c, eio(seg(t, 700f, 1700f)), 1f - seg(t, 5000f, 5800f))
+            ramp(c, eio(seg(t, 700f, 1700f)), 1f - seg(t, 5400f, 6200f))
             if (t < POP) return
 
             val th = theta(t)
             var x: Float; var y: Float; var scale = 1f
             when {
                 t < ROLL -> {
-                    // Pops out of the edge, overshooting its size a little, lying along the ramp.
+                    // Pops out of the edge, overshooting its size a little, lying along the top of the ramp.
                     val p = seg(t, POP, ROLL)
-                    val rx = onRampX(0f, th0); y = onRampY(0f, th0)
+                    pose(0f); y = poseY
                     scale = 0.3f + 0.7f * back(p)
-                    x = -pw + (rx + pw) * easeOut(p)
+                    x = -pw + (poseX + pw) * easeOut(p)
                 }
-                t < FLY -> { val v = rollU(t); x = onRampX(v, th); y = onRampY(v, th) }
+                t < FLY -> { pose(rollAt(t)); x = poseX; y = poseY }
                 t < LAND -> {
                     // Off the end and down, speeding up, still spinning.
                     val p = seg(t, FLY, LAND)
-                    val thF = theta(FLY)
-                    val ex = onRampX(1f, thF); val ey = onRampY(1f, thF)
+                    pose(rollTab.last())
+                    val ex = poseX; val ey = poseY
                     val yl = floor - reach(theta(LAND), 0f, -1f)
                     x = ex + (lx - ex) * p; y = ey + (yl - ey) * (0.2f * p + 0.8f * p * p)
                 }
@@ -210,7 +275,7 @@ class DropEgg(private val ctx: Context) {
                     }
                 }
             }
-            val out = seg(t, 7600f, END)
+            val out = seg(t, END - 600f, END)
             // Its glow on the floor, tighter and brighter the closer it gets.
             if (t > FLY - 300f) {
                 val d = ((floor - (y + reach(th, 0f, -1f) * scale)) / (h * 0.3f)).coerceIn(0f, 1f)
