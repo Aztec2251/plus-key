@@ -16,6 +16,24 @@ object Store {
     fun init(ctx: Context) {
         file = File(ctx.filesDir, "config.json")
         state.value = runCatching { json.decodeFromString<Config>(file.readText()) }.getOrDefault(Config())
+        // Repair: an older Re-detect made a second "Plus Key" on whatever button was pressed (with the Plus Key's
+        // presets), and left it behind when the Plus Key was moved back, so that button stayed taken.
+        val c = state.value
+        val strays = c.keys.filter { it.label == "Plus Key" && it.id != c.plusKeyId }.map { it.id }.toSet()
+        if (strays.isNotEmpty()) update { it.copy(keys = it.keys.filterNot { k -> k.id in strays },
+            bindings = it.bindings.filterNot { b -> b.keyId in strays }) }
+    }
+
+    /**
+     * Points an existing key at a different physical button, keeping all its settings. Any other key already
+     * on that button is dropped (with its rules), so one button never belongs to two keys.
+     */
+    fun moveKey(keyId: String, scan: Int, keyCode: Int) = update { c ->
+        val other = c.keys.firstOrNull { it.scanCode == scan && it.id != keyId }
+        c.copy(
+            keys = c.keys.filterNot { it.id == other?.id }.map { if (it.id == keyId) it.copy(scanCode = scan, keyCode = keyCode) else it },
+            bindings = c.bindings.filterNot { it.keyId == other?.id },
+        )
     }
 
     @Synchronized

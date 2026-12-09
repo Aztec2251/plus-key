@@ -156,7 +156,7 @@ private fun Screen(tick: Int) {
                 Page.TOGGLES -> TogglesScreen(tick)
                 Page.FLOWS -> FlowsScreen()
                 Page.PLUSKEY -> {
-                    PlusKeyCard()
+                    KeysPager()
                     RulesCard()
                     QuickMenuCard()
                 }
@@ -387,6 +387,38 @@ private val plusDefaults = mapOf(
     Gesture.HOLD to Action(ActionType.FLASHLIGHT),
 )
 
+/** One card per button, swiped side to side: the Plus Key first, then any others, then one to add a button. */
+@Composable
+private fun KeysPager() {
+    val cfg by Store.config.collectAsState()
+    val others = cfg.keys.filter { it.id != cfg.plusKeyId }
+    val pager = androidx.compose.foundation.pager.rememberPagerState { 2 + others.size }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        androidx.compose.foundation.pager.HorizontalPager(pager, pageSpacing = 12.dp, verticalAlignment = Alignment.Top) { i ->
+            when {
+                i == 0 -> PlusKeyCard()
+                i <= others.size -> others.getOrNull(i - 1)?.let { KeyCard(it) }
+                else -> AddKeyCard { id ->
+                    val idx = Store.current.keys.filter { it.id != Store.current.plusKeyId }.indexOfFirst { it.id == id }
+                    if (idx >= 0) scope.launch { pager.animateScrollToPage(idx + 1) }
+                }
+            }
+        }
+        // Page dots; the last one is a plus for "add a button".
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+            repeat(pager.pageCount) { i ->
+                val on = pager.currentPage == i
+                val color = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)
+                Box(Modifier.padding(horizontal = 4.dp).clickable { scope.launch { pager.animateScrollToPage(i) } }, contentAlignment = Alignment.Center) {
+                    if (i == pager.pageCount - 1) Text("+", color = color, style = MaterialTheme.typography.labelLarge)
+                    else Box(Modifier.size(if (on) 9.dp else 7.dp).background(color, androidx.compose.foundation.shape.CircleShape))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun PlusKeyCard() {
     val cfg by Store.config.collectAsState()
@@ -400,17 +432,7 @@ private fun PlusKeyCard() {
             Button({ usePlusKey(735, 0) }, Modifier.fillMaxWidth()) { Text("Use OnePlus 15 Plus Key (scan code 735)") }
             OutlinedButton({ recording = true }, Modifier.fillMaxWidth()) { Text("Detect it instead") }
         } else {
-            Gesture.entries.filter { (it != Gesture.TRIPLE || key.tripleEnabled) && !it.pattern }.forEach { g ->
-                val binding = cfg.bindings.firstOrNull { it.keyId == key.id && it.gesture == g && it.appPkg == null && it.state == null }
-                val current = binding?.action ?: Action()
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(g.label, Modifier.width(if (g.pattern) 118.dp else 100.dp), style = MaterialTheme.typography.bodyMedium)
-                    ActionChooser(current, Modifier.weight(1f)) { Store.setGlobal(key.id, g, it) }
-                    if (binding != null) VibeButton("Vibration: ${g.label}", binding.vibe) { Store.setVibe(binding.id, it) }
-                }
-            }
-            if (key.patterns) PatternRules(key)
-            KeyTiming(key)
+            KeyPresses(key)
             Row {
                 TextButton({ recording = true }) { Text("Re-detect") }
                 Spacer(Modifier.weight(1f))
@@ -425,7 +447,100 @@ private fun PlusKeyCard() {
         warning = if (shizuku != ShizukuState.READY) "Shizuku isn't connected, so only keys the OS passes to apps can be detected." else null,
         onResult = { r ->
             recording = false
-            usePlusKey(r.scanCode, r.keyCode)
+            // Moving the Plus Key keeps its settings; it never leaves a copy on the old or new button.
+            if (key != null) Store.moveKey(key.id, r.scanCode, r.keyCode) else usePlusKey(r.scanCode, r.keyCode)
+        },
+        onDismiss = { recording = false },
+    )
+}
+
+/** Every press of a key ("everywhere"), its own patterns, and its timing. Shared by all key cards. */
+@Composable
+private fun KeyPresses(key: KeyConfig) {
+    val cfg by Store.config.collectAsState()
+    Gesture.entries.filter { (it != Gesture.TRIPLE || key.tripleEnabled) && !it.pattern }.forEach { g ->
+        val binding = cfg.bindings.firstOrNull { it.keyId == key.id && it.gesture == g && it.appPkg == null && it.state == null }
+        val current = binding?.action ?: Action()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(g.label, Modifier.width(100.dp), style = MaterialTheme.typography.bodyMedium)
+            ActionChooser(current, Modifier.weight(1f)) { Store.setGlobal(key.id, g, it) }
+            if (binding != null) VibeButton("Vibration: ${g.label}", binding.vibe) { Store.setVibe(binding.id, it) }
+        }
+    }
+    if (key.patterns) PatternRules(key)
+    KeyTiming(key)
+}
+
+/** A button other than the Plus Key. */
+@Composable
+private fun KeyCard(key: KeyConfig) {
+    var recording by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
+    var forgetting by remember { mutableStateOf(false) }
+    Section(key.label) {
+        Text("Presses you leave on None keep doing what this button normally does.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        KeyPresses(key)
+        Row {
+            TextButton({ renaming = true }) { Text("Rename") }
+            TextButton({ recording = true }) { Text("Re-detect") }
+            Spacer(Modifier.weight(1f))
+            TextButton({ forgetting = true }) { Text("Forget", color = MaterialTheme.colorScheme.error) }
+        }
+    }
+    if (recording) RecordDialog("Press the button now.", null, onResult = { r ->
+        recording = false
+        if (r.scanCode == Store.current.plusKeyId?.let(Store.current::key)?.scanCode) return@RecordDialog
+        Store.moveKey(key.id, r.scanCode, r.keyCode)
+    }, onDismiss = { recording = false })
+    if (renaming) {
+        var name by remember { mutableStateOf(key.label) }
+        AlertDialog(
+            onDismissRequest = { renaming = false },
+            title = { Text("Rename") },
+            text = { androidx.compose.material3.OutlinedTextField(name, { name = it.take(30) }, singleLine = true) },
+            confirmButton = { TextButton({
+                renaming = false
+                if (name.isNotBlank()) Store.update { c -> c.copy(keys = c.keys.map { if (it.id == key.id) it.copy(label = name.trim()) else it }) }
+            }) { Text("Save") } },
+            dismissButton = { TextButton({ renaming = false }) { Text("Cancel") } },
+        )
+    }
+    if (forgetting) AlertDialog(
+        onDismissRequest = { forgetting = false },
+        title = { Text("Forget ${key.label}?") },
+        text = { Text("Its presses and app rules are removed and the button goes back to normal.") },
+        confirmButton = { TextButton({
+            forgetting = false
+            Store.update { c -> c.copy(keys = c.keys.filterNot { it.id == key.id }, bindings = c.bindings.filterNot { it.keyId == key.id }) }
+        }) { Text("Forget", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton({ forgetting = false }) { Text("Cancel") } },
+    )
+}
+
+/** The last card: detect another button to program. */
+@Composable
+private fun AddKeyCard(onAdded: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val shizuku by ShizukuBridge.state.collectAsState()
+    var recording by remember { mutableStateOf(false) }
+    Section("Add a button") {
+        Text("Program another button, like volume up or down, the same way as the Plus Key. " +
+            "It gets its own card here; swipe between them.",
+            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button({ recording = true }, Modifier.fillMaxWidth()) { Text("Detect a button") }
+    }
+    if (recording) RecordDialog(
+        prompt = "Press the button you want to program.",
+        warning = if (shizuku != ShizukuState.READY) "Shizuku isn't connected, so only keys the OS passes to apps can be detected." else null,
+        onResult = { r ->
+            recording = false
+            val c = Store.current
+            when {
+                r.scanCode == c.plusKeyId?.let(c::key)?.scanCode ->
+                    android.widget.Toast.makeText(ctx, "That's the Plus Key: it has the first card", android.widget.Toast.LENGTH_SHORT).show()
+                else -> onAdded(Store.upsertKey(r.label, r.scanCode, r.keyCode).id)
+            }
         },
         onDismiss = { recording = false },
     )
@@ -675,10 +790,10 @@ private fun RulesCard() {
     var editing by remember { mutableStateOf(false) }
     var expandedKey by remember { mutableStateOf<String?>(null) }
 
-    // Everything except the Plus Key's "everywhere" presets (those live in the card above).
-    val rules = cfg.bindings.filterNot { it.keyId == cfg.plusKeyId && it.appPkg == null && it.state == null }
+    // Only rules for an app or screen state: each button's "everywhere" presses live on its card above.
+    val rules = cfg.bindings.filter { it.appPkg != null || it.state != null }
 
-    Section("App rules & other buttons") {
+    Section("App rules") {
         Text("Rules for an app or a screen state (screen off, lock screen, unlocked) win over the everywhere setting.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         rules.forEach { b ->
@@ -698,18 +813,6 @@ private fun RulesCard() {
         }
         Button({ editing = true }, Modifier.fillMaxWidth()) { Text("Add rule") }
 
-        val others = cfg.keys.filter { it.id != cfg.plusKeyId }
-        if (others.isNotEmpty()) {
-            Text("Button timing", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(top = 6.dp))
-            others.forEach { k ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(k.label, Modifier.weight(1f))
-                    TextButton({ expandedKey = if (expandedKey == k.id) null else k.id }) { Text(if (expandedKey == k.id) "Done" else "Timing") }
-                    TextButton({ Store.update { c -> c.copy(keys = c.keys - k, bindings = c.bindings.filterNot { it.keyId == k.id }) } }) { Text("Forget") }
-                }
-                if (expandedKey == k.id) KeyTiming(k)
-            }
-        }
     }
 
     if (editing) RuleDialog(onDismiss = { editing = false })
