@@ -45,6 +45,7 @@ object KeyHub {
 
     private fun onRaw(code: Int, value: Int, device: String) {
         if (value == 2) return // kernel auto-repeat
+        if (code == KEY_POWER) emergency(value == 1)
         val name = if (code >= 0x1000) "switch ${code - 0x1000}" else "key $code (0x${code.toString(16)})"
         _rawLog.value = (listOf("${if (value == 1) "down" else "up  "}  $name  · $device") + _rawLog.value).take(30)
         if (Recorder.active) {
@@ -57,6 +58,31 @@ object KeyHub {
         val screenOn = power?.isInteractive != false
         if (key.keyCode != 0 && screenOn) return // accessibility handles it
         e.onKey(code, value == 1, consumed = false)
+    }
+
+    /* ---------- emergency off ---------- */
+
+    private const val KEY_POWER = 116
+    private const val EMERGENCY_MS = 10_000L
+    private val emergencyTask = Runnable {
+        if (Store.current.remapsPaused) return@Runnable
+        Store.update { it.copy(remapsPaused = true) }
+        val app = com.pluskey.flow.FlowEngine.app
+        runCatching {
+            val v = app.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
+            v.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 400, 150, 400, 150, 700), -1))
+        }
+        android.widget.Toast.makeText(app, "PlusKey: all button remaps are off. Turn them back on from the Plus Key page.",
+            android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /**
+     * Holding power for 10 seconds turns every remap off, whatever is mapped, in case a remap ever gets in the
+     * way. Read through Shizuku (Android never gives apps the power button), so it needs Shizuku running.
+     */
+    private fun emergency(down: Boolean) {
+        main.removeCallbacks(emergencyTask)
+        if (down) main.postDelayed(emergencyTask, EMERGENCY_MS)
     }
 
     /** Called from the accessibility service. Returns true to swallow the event. */

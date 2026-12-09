@@ -94,13 +94,16 @@ class KeyEngine(private val host: Host) {
 
     /** Should a key event with this scan code be swallowed (hidden from the system)? */
     fun isBound(scan: Int): Boolean {
+        if (Store.current.remapsPaused) return false
         val key = Store.current.keyByScan(scan) ?: return false
-        return wanted(key).isNotEmpty()
+        // "Replace its normal action" off: never swallow, the button keeps doing its usual job.
+        return key.replace && wanted(key).isNotEmpty()
     }
 
     fun isPressConsumed(scan: Int) = states[scan]?.let { it.pressed && it.consumed } == true
 
     fun onKey(scan: Int, down: Boolean, consumed: Boolean) {
+        if (Store.current.remapsPaused) { states.clear(); return }
         val key = Store.current.keyByScan(scan) ?: return
         val s = states.getOrPut(scan) { PressState() }
 

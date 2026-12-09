@@ -19,6 +19,12 @@ data class KeyConfig(
     val tripleEnabled: Boolean = true,
     /** Morse-style patterns (short/long sequences) on. Every press then resolves when you let go. */
     val patterns: Boolean = false,
+    /**
+     * On: a mapped press replaces what the button normally does (a real remap). Off: the mapped action runs and
+     * the button still does its usual job too. Buttons read only through Shizuku (like power) can't be blocked,
+     * so they always keep their usual job.
+     */
+    val replace: Boolean = true,
 )
 
 /** [code]: the press sequence, S = short, L = long. [pattern] = only offered with press patterns on. */
@@ -336,6 +342,8 @@ data class Config(
     val bindings: List<Binding> = emptyList(),
     val toggles: List<Toggle> = emptyList(),
     val plusKeyId: String? = null,
+    /** Emergency off (power held 10 s, or by hand): every button does only its normal job until turned back on. */
+    val remapsPaused: Boolean = false,
     val vibrate: Boolean = true,
     /** Player used by the Spotify preset and as the smart preset's last-resort fallback. */
     val musicPkg: String = "com.spotify.music",

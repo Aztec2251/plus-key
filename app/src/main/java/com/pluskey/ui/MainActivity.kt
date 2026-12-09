@@ -407,6 +407,15 @@ private fun KeysPager() {
     DisposableEffect(Unit) { onDispose { Store.pruneEmptyKeys(null) } }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (cfg.remapsPaused) Column(
+            Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.error.copy(alpha = 0.16f), RoundedCornerShape(16.dp)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("All button remaps are off", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("Every button is doing only its normal job (the power button was held for 10 seconds, or they were turned off here).",
+                style = MaterialTheme.typography.bodySmall)
+            Button({ Store.update { it.copy(remapsPaused = false) } }, Modifier.fillMaxWidth()) { Text("Turn remaps back on") }
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(if (others.isEmpty()) "Plus Key" else "Swipe between your buttons", Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -428,6 +437,12 @@ private fun KeysPager() {
                 }
             }
         }
+    }
+
+    if (!cfg.remapsPaused) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Emergency: hold the power button for 10 seconds to turn every remap off.", Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton({ Store.update { it.copy(remapsPaused = true) } }) { Text("Turn off now") }
     }
 
     if (adding) RecordDialog(
@@ -497,6 +512,15 @@ private fun KeyPresses(key: KeyConfig) {
         }
     }
     if (key.patterns) PatternRules(key)
+    if (key.keyCode != 0) {
+        SwitchRow("Replace its normal action", key.replace) { v ->
+            Store.update { c -> c.copy(keys = c.keys.map { if (it.id == key.id) it.copy(replace = v) else it }) }
+        }
+        Text(if (key.replace) "A mapped press does only what you chose. Presses left on None still work as usual."
+            else "A mapped press does what you chose and the button still does its usual job.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    } else Text("Android never lets apps block this button, so it always does its usual job too; your presses are added on top. " +
+        "(PlusKey reads it through Shizuku.)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     KeyTiming(key)
 }
 
