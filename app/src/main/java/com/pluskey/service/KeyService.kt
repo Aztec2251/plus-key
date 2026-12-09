@@ -108,6 +108,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     override fun onDestroy() {
         runCatching { glow.remove() }
         runCatching { egg.remove() }
+        runCatching { ringerPopup.remove() }
         instance = null
         KeyHub.engine = null
         runCatching { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
@@ -206,6 +207,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     }
 
     private val egg by lazy { DropEgg(this) }
+    private val ringerPopup by lazy { RingerPopup(this) }
 
     override fun easterEgg() {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -300,7 +302,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
             ActionType.VOLUME_DOWN -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
             ActionType.MUTE -> audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, AudioManager.FLAG_SHOW_UI)
             ActionType.FLASHLIGHT -> torchId?.let { id -> Torch.set(this, id, !torchOn) }
-            ActionType.RINGER_CYCLE, ActionType.RINGER_SOUND, ActionType.RINGER_VIBRATE, ActionType.RINGER_SILENT -> Ringer.set(this, a.type)
+            ActionType.RINGER_CYCLE, ActionType.RINGER_SOUND, ActionType.RINGER_VIBRATE, ActionType.RINGER_SILENT -> Ringer.set(this, a.type) { from, to -> ringerPopup.show(Ringer.slot(from), Ringer.slot(to)) }
             ActionType.CAMERA -> {
                 val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
                 start(Intent(if (locked) MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA_SECURE else MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
