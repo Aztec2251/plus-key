@@ -8,6 +8,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Eco mode: battery savings that don't go through Android's battery saver, so nothing is throttled, delayed or
@@ -29,12 +30,6 @@ object EcoMode {
     private const val DIR = "/data/local/tmp/pkeco"
     private const val FLAG_OFF_APPLIED = "eco_screenoff_applied"
 
-    /** A setting changed, with its old value kept on the phone (so even a restart can't lose it). */
-    private fun put(ns: String, key: String, v: String) =
-        "f=$DIR/s_${ns}_$key; [ -f \$f ] || settings get $ns $key > \$f; settings put $ns $key $v"
-    private fun back(ns: String, key: String) =
-        "f=$DIR/s_${ns}_$key; if [ -f \$f ]; then v=\$(cat \$f); ${Sh.restore(ns, key, "\$v")}; rm \$f; fi"
-
     /** The same for Doze's timers, which live in device_config. */
     private fun doze(key: String, v: Long) =
         "f=$DIR/d_$key; [ -f \$f ] || device_config get device_idle $key > \$f; device_config put device_idle $key $v"
@@ -42,53 +37,48 @@ object EcoMode {
         "f=$DIR/d_$key; if [ -f \$f ]; then v=\$(cat \$f); if [ \"\$v\" = null ] || [ -z \"\$v\" ]; then " +
             "device_config delete device_idle $key; else device_config put device_idle $key \"\$v\"; fi; rm \$f; fi"
 
+
+    /**
+     * Every setting Eco can touch: what it's set to while its option is on (null = option off), and what to put
+     * back if the original was somehow lost (null = leave it). Each one is saved and restored on its own, so
+     * switching one option off puts exactly that setting back, and turning Eco off puts every one back.
+     */
+    private class Tweak(val ns: String, val key: String, val on: String?, val fallback: String?, val broken: String? = null)
+
+    private fun tweaks(e: com.pluskey.model.EcoCfg, enable: Boolean): List<Tweak> {
+        val anim = if (!enable) null else when { e.noAnim -> "0"; e.fastAnim -> "0.5"; else -> null }
+        fun o(b: Boolean, v: String) = if (enable && b) v else null
+        return listOf(
+            Tweak("global", "wifi_scan_always_enabled", o(e.scanOff, "0"), null),
+            Tweak("global", "ble_scan_always_enabled", o(e.scanOff, "0"), null),
+            // An original of 0 can only have come from an earlier save taken while Eco had them off.
+            Tweak("global", "window_animation_scale", anim, "1", broken = "0"),
+            Tweak("global", "transition_animation_scale", anim, "1", broken = "0"),
+            Tweak("global", "animator_duration_scale", anim, "1", broken = "0"),
+            Tweak("system", "haptic_feedback_enabled", o(e.hapticsOff, "0"), "1"),
+            Tweak("system", "screen_off_timeout", o(e.shortTimeout, "30000"), null),
+        )
+    }
+
+    private fun backTo(t: Tweak): String {
+        val f = "$DIR/s_${t.ns}_${t.key}"
+        val fix = t.broken?.let { "case \"\$v\" in $it|$it.0) v=${t.fallback};; esac; " } ?: ""
+        // Nothing saved but still at what Eco sets (left over from before this fix): put the default back, once.
+        val heal = t.broken?.let { " elif [ ! -f $DIR/healed ]; then case \"\$(settings get ${t.ns} ${t.key})\" in $it|$it.0) settings put ${t.ns} ${t.key} ${t.fallback};; esac" } ?: ""
+        return "if [ -f $f ]; then v=\$(cat $f); $fix${Sh.restore(t.ns, t.key, "\$v")}; rm $f;$heal; fi"
+    }
+
     private val QUICK = listOf("light_after_inactive_to", "inactive_to", "sensing_to", "locating_to", "motion_inactive_to",
         "idle_after_inactive_to", "quick_doze_delay_to")
     private val LONG = listOf("light_idle_to", "light_max_idle_to", "idle_to", "max_idle_to")
-    private val SETTINGS = listOf("global" to "window_animation_scale", "global" to "transition_animation_scale",
-        "global" to "animator_duration_scale", "system" to "haptic_feedback_enabled", "system" to "screen_off_timeout")
+
+    private val lock = kotlinx.coroutines.sync.Mutex()
+
+    /** Applies the options as they are now: those on are set, those off are put back. Leaves Eco on. */
+    suspend fun reapply() { if (on) run(true) }
 
     suspend fun set(enable: Boolean, auto: Boolean = false): Toggles.Result {
-        val e = Store.current.eco
-        val cmd = if (enable) buildList {
-            add("mkdir -p $DIR")
-            // Older saves (scanning, animations, dark mode) keep their own file.
-            add("[ -f $SAVE ] || echo \"\$(settings get global wifi_scan_always_enabled) \$(settings get global ble_scan_always_enabled) " +
-                "\$(settings get global window_animation_scale) \$(settings get global transition_animation_scale) " +
-                "\$(settings get global animator_duration_scale) \$(cmd uimode night | grep -oE 'yes|no|auto|custom' | head -1)\" > $SAVE")
-            if (e.scanOff) add("settings put global wifi_scan_always_enabled 0; settings put global ble_scan_always_enabled 0")
-            val anim = when { e.noAnim -> "0"; e.fastAnim -> "0.5"; else -> null }
-            if (anim != null) add("settings put global window_animation_scale $anim; settings put global transition_animation_scale $anim; settings put global animator_duration_scale $anim")
-            if (e.darkMode) add("cmd uimode night yes")
-            if (e.hapticsOff) add(put("system", "haptic_feedback_enabled", "0"))
-            if (e.shortTimeout) add(put("system", "screen_off_timeout", "30000"))
-            // Android's own Doze, made quick: it starts sleeping straight after the screen goes off and skips the
-            // motion and location checks, so after each check-in it's back in deep sleep at once.
-            if (e.quickDoze) {
-                val d = e.sleepDelaySec.coerceIn(15, 600) * 1000L
-                add(doze("light_after_inactive_to", d)); add(doze("inactive_to", d)); add(doze("sensing_to", 0))
-                add(doze("locating_to", 0)); add(doze("motion_inactive_to", 0)); add(doze("idle_after_inactive_to", 0))
-                add(doze("quick_doze_delay_to", d))
-            }
-            // Longer sleeps between check-ins: 15 min → 1 h light, 1 h → 2 h first deep, up to 12 h.
-            if (e.longerSleep) {
-                add(doze("light_idle_to", 15 * 60_000L)); add(doze("light_max_idle_to", 60 * 60_000L))
-                add(doze("idle_to", 2 * 3_600_000L)); add(doze("max_idle_to", 12 * 3_600_000L))
-            }
-            if (e.dataSaver) add("cmd netpolicy get restrict-background | grep -q enabled || { touch $DIR/datasaver; cmd netpolicy set restrict-background true; }")
-        }.joinToString("\n") else buildList {
-            add("if [ -f $SAVE ]; then read w b a1 a2 a3 n < $SAVE; " +
-                "${Sh.restore("global", "wifi_scan_always_enabled", "\$w")}; ${Sh.restore("global", "ble_scan_always_enabled", "\$b")}; " +
-                "${Sh.restore("global", "window_animation_scale", "\$a1")}; ${Sh.restore("global", "transition_animation_scale", "\$a2")}; " +
-                "${Sh.restore("global", "animator_duration_scale", "\$a3")}; " +
-                "case \"\$n\" in yes|no|auto) cmd uimode night \"\$n\";; esac; rm $SAVE; fi")
-            // Everything else is put back from its own file, whatever the settings say now.
-            SETTINGS.forEach { (ns, k) -> add(back(ns, k)) }
-            (QUICK + LONG).forEach { add(dozeBack(it)) }
-            add("[ -f $DIR/datasaver ] && { cmd netpolicy set restrict-background false; rm $DIR/datasaver; }")
-            add(SCREEN_ON)
-        }.joinToString("\n")
-        val r = Toggles.exec(cmd + "\ntrue")
+        val r = run(enable)
         if (r.ok) {
             Toggles.setFlag(FLAG, enable)
             Toggles.setFlag(AUTO, enable && auto)
@@ -96,6 +86,43 @@ object EcoMode {
             RefreshRate.reset()
         }
         return Toggles.Result(r.ok, if (r.ok) (if (enable) "on" else "off") else r.output)
+    }
+
+    private suspend fun run(enable: Boolean): Toggles.Result = lock.withLock {
+        val e = Store.current.eco
+        val cmd = buildList {
+            add("mkdir -p $DIR")
+            // Saves from before 2.93 (one file for scanning, animations and dark mode): put them back once.
+            add("if [ -f $SAVE ]; then read w b a1 a2 a3 n < $SAVE; " +
+                "${Sh.restore("global", "wifi_scan_always_enabled", "\$w")}; ${Sh.restore("global", "ble_scan_always_enabled", "\$b")}; " +
+                "for x in a1 a2 a3; do eval y=\\\$\$x; case \"\$y\" in 0|0.0|0.5) eval \$x=1;; esac; done; " +
+                "${Sh.restore("global", "window_animation_scale", "\$a1")}; ${Sh.restore("global", "transition_animation_scale", "\$a2")}; " +
+                "${Sh.restore("global", "animator_duration_scale", "\$a3")}; " +
+                "case \"\$n\" in yes|no|auto) cmd uimode night \"\$n\";; esac; rm $SAVE; fi")
+            tweaks(e, enable).forEach { t ->
+                add(if (t.on != null) "f=$DIR/s_${t.ns}_${t.key}; [ -f \$f ] || settings get ${t.ns} ${t.key} > \$f; " +
+                    "settings put ${t.ns} ${t.key} ${t.on}" else backTo(t))
+            }
+            add("touch $DIR/healed")
+            // Dark mode.
+            add(if (enable && e.darkMode) "[ -f $DIR/night ] || cmd uimode night | grep -oE 'yes|no|auto' | head -1 > $DIR/night; cmd uimode night yes"
+                else "if [ -f $DIR/night ]; then n=\$(cat $DIR/night); case \"\$n\" in yes|no|auto) cmd uimode night \"\$n\";; esac; rm $DIR/night; fi")
+            // Android's own Doze, made quick: it starts sleeping straight after the screen goes off and skips the
+            // motion and location checks, so after each check-in it's back in deep sleep at once.
+            val d = e.sleepDelaySec.coerceIn(15, 600) * 1000L
+            val quick = mapOf("light_after_inactive_to" to d, "inactive_to" to d, "sensing_to" to 0L, "locating_to" to 0L,
+                "motion_inactive_to" to 0L, "idle_after_inactive_to" to 0L, "quick_doze_delay_to" to d)
+            QUICK.forEach { k -> add(if (enable && e.quickDoze) doze(k, quick.getValue(k)) else dozeBack(k)) }
+            // Longer sleeps between check-ins: 15 min → 1 h light, 1 h → 2 h first deep, up to 12 h.
+            val long = mapOf("light_idle_to" to 15 * 60_000L, "light_max_idle_to" to 60 * 60_000L,
+                "idle_to" to 2 * 3_600_000L, "max_idle_to" to 12 * 3_600_000L)
+            LONG.forEach { k -> add(if (enable && e.longerSleep) doze(k, long.getValue(k)) else dozeBack(k)) }
+            add(if (enable && e.dataSaver) "cmd netpolicy get restrict-background | grep -q enabled || { touch $DIR/datasaver; cmd netpolicy set restrict-background true; }"
+                else "if [ -f $DIR/datasaver ]; then cmd netpolicy set restrict-background false; rm $DIR/datasaver; fi")
+            // Screen-off measures are only undone here when Eco goes off; otherwise the screen turning on does it.
+            if (!enable) add(SCREEN_ON)
+        }.joinToString("\n")
+        Toggles.exec(cmd + "\ntrue")
     }
 
     /** Refresh-rate cap while Eco is on; 0 = none. */

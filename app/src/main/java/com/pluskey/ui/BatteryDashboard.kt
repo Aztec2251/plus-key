@@ -714,7 +714,7 @@ private fun EcoDetail() {
     fun save(f: (EcoCfg) -> EcoCfg) {
         Store.update { it.copy(eco = f(it.eco)) }
         // Re-apply so changes take effect straight away.
-        if (on) scope.launch { EcoMode.set(false); EcoMode.set(true) }
+        if (on) scope.launch { EcoMode.reapply() }
     }
     DetailTitle("Eco mode", "Does what Android's battery saver does, piece by piece, without turning it on — so the phone never slows down and you pick which parts. " +
         "Everything it changes is put back when you turn it off.")
