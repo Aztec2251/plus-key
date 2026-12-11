@@ -23,6 +23,7 @@ class App : Application() {
         com.pluskey.toggles.BypassCharge.init(this)
         com.pluskey.shell.AdbWifi.init()
         com.pluskey.toggles.VideoRate.init(this)
+        com.pluskey.toggles.StatusBarIcons.init(this)
         // Keep toggle states live: re-watch when toggles change, re-check others on screen on.
         com.pluskey.flow.FlowEngine.scope.launch {
             Store.config.map { it.toggles }.distinctUntilChanged().collect { Toggles.watch(this@App) }
@@ -33,6 +34,7 @@ class App : Application() {
                 com.pluskey.toggles.IdleSaver.onScreen(this@App, on)
                 com.pluskey.toggles.EcoMode.onScreen(this@App, on)
                 if (on) com.pluskey.flow.FlowEngine.scope.launch { Toggles.refreshUnwatched() }
+                if (on) com.pluskey.toggles.StatusBarIcons.onScreenOn()
             }
         }, android.content.IntentFilter().apply {
             addAction(android.content.Intent.ACTION_SCREEN_ON)

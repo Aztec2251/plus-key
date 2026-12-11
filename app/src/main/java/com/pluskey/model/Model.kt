@@ -387,6 +387,8 @@ data class Config(
     val refresh: RefreshConfig = RefreshConfig(),
     val battery: BatteryCfg = BatteryCfg(),
     val eco: EcoCfg = EcoCfg(),
+    /** Status bar icons shown or hidden by the Wi-Fi and Bluetooth state. */
+    val statusIcons: StatusIconsCfg = StatusIconsCfg(),
     /** Saved Terminal scripts (also usable as button actions). */
     val scripts: List<Script> = emptyList(),
     /** Home screen widget buttons (empty = first four toggles). */
@@ -523,6 +525,32 @@ data class BatteryCfg(
     val designMah: Int = 0,
     /** Flip the current's sign, for phones that report it backwards. */
     val flipCurrent: Boolean = false,
+)
+
+/** How a connection must be for a situation to apply. */
+enum class LinkState(val label: String) {
+    ANY("Any"), CONNECTED("Connected"), DISCONNECTED("Not connected"), ON("On, not connected"), OFF("Off"),
+}
+
+/** One situation: when Wi-Fi and Bluetooth are like this, hide these status bar icons (by SystemUI slot name). */
+@Serializable
+data class IconRule(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val name: String = "",
+    val wifi: LinkState = LinkState.ANY,
+    val bt: LinkState = LinkState.ANY,
+    val hide: List<String> = emptyList(),
+)
+
+@Serializable
+data class StatusIconsCfg(
+    val enabled: Boolean = false,
+    /** First match wins. */
+    val rules: List<IconRule> = listOf(IconRule(name = "On Wi-Fi", wifi = LinkState.CONNECTED, hide = listOf("mobile"))),
+    /** Hidden when no situation matches. */
+    val otherwise: List<String> = emptyList(),
+    /** Slot names added by hand or read from the phone, offered alongside the usual ones. */
+    val extraSlots: List<String> = emptyList(),
 )
 
 /** Eco mode: savings that don't use Android's battery saver, so nothing gets limited. */

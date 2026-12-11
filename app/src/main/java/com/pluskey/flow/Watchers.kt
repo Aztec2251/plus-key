@@ -189,16 +189,28 @@ object Watchers {
 
     private fun wifi(ctx: Context) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java)
-        val cb = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                // Look up the network name through Shizuku, then report it as {ssid}.
-                FlowEngine.scope.launch {
-                    delay(800)
+        // Reports the settled state, not raw events: a roam between access points (new network before the old
+        // one is lost) or a quick drop and reconnect no longer fires a stray "disconnected" after "connected".
+        val nets = mutableSetOf<Network>()
+        var reported: Boolean? = null
+        var pending: kotlinx.coroutines.Job? = null
+        fun settle() {
+            pending?.cancel()
+            pending = FlowEngine.scope.launch {
+                delay(1200)
+                val up = synchronized(nets) { nets.isNotEmpty() }
+                if (up == reported) return@launch
+                reported = up
+                if (up) {
+                    // Look up the network name through Shizuku, then report it as {ssid}.
                     val ssid = runCatching { NetInfo.wifi()?.ssid }.getOrNull().orEmpty()
                     emit("t_wifi", mapOf("state" to "connected", "ssid" to ssid))
-                }
+                } else main.post { emit("t_wifi", mapOf("state" to "disconnected")) }
             }
-            override fun onLost(network: Network) { main.post { emit("t_wifi", mapOf("state" to "disconnected")) } }
+        }
+        val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) { synchronized(nets) { nets += network }; settle() }
+            override fun onLost(network: Network) { synchronized(nets) { nets -= network }; settle() }
         }
         cm.registerNetworkCallback(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), cb)
         undo += { cm.unregisterNetworkCallback(cb) }

@@ -118,6 +118,7 @@ private enum class Page(val label: String, val icon: Int, val about: String = ""
     TERMINAL("Terminal", R.drawable.ic_terminal, main = true),
     SETTINGS("Settings", R.drawable.ic_t_settings, "Look, vibration, music, backup and tools"),
     REFRESH("Refresh rate", R.drawable.ic_t_monitor, "60 Hz or high, per app and for system UI"),
+    STATUSBAR("Status bar icons", R.drawable.ic_t_wifi, "Show or hide icons by Wi-Fi and Bluetooth"),
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -191,6 +192,7 @@ private fun Screen(tick: Int) {
                 }
                 Page.BATTERY -> BatteryDashboard()
                 Page.REFRESH -> RefreshScreen()
+                Page.STATUSBAR -> StatusIconsScreen()
             }
             Spacer(Modifier.height(if (keyboard) 8.dp else 96.dp))
         }
