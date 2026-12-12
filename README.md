@@ -1,3 +1,12 @@
+> [!WARNING]
+> **This branch is broken and doesn't work.** It's an unfinished experiment: a Wear OS companion that lets a watch
+> trigger PlusKey actions. It was removed from the app and left here as-is. **Don't install anything from this branch.**
+> The working app is on [`main`](https://github.com/Aztec2251/plus-key) — download it from
+> [Releases](https://github.com/Aztec2251/plus-key/releases/latest).
+>
+> If you'd like to try getting it working, go for it — it's MIT licensed like the rest of PlusKey, and pull requests are welcome.
+> This branch's app also isn't signed with the release key, so it won't install over the released app.
+
 # PlusKey
 
 Button remapper for the OnePlus 15, built around the Plus Key. Uses Shizuku for raw key access and setup.
