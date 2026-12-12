@@ -98,6 +98,7 @@ class MainActivity : ComponentActivity() {
                 Backdrop { Screen(resumeTick.intValue) }
             }
         }
+        com.pluskey.Updater.autoCheck(this)
     }
 
     override fun onResume() {
@@ -161,6 +162,7 @@ private fun Screen(tick: Int) {
             }
             // The terminal shows its own shell status line instead.
             if (page != Page.TERMINAL) SetupCard(tick)
+            UpdateBanner()
             when (page) {
                 Page.TOGGLES -> TogglesScreen(tick)
                 Page.FLOWS -> FlowsScreen()
@@ -176,6 +178,7 @@ private fun Screen(tick: Int) {
                     FlashlightCard()
                     ShizukuCard()
                     WatchdogCard()
+                    UpdateCard()
                     WidgetCard()
                     GamingCard()
                     AppDisplayCard()

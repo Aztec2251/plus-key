@@ -47,7 +47,10 @@ Built for the OnePlus 15 on ColorOS / OxygenOS 16. Most features work on any rec
 Shizuku has to be started again after each reboot (or set it to start on boot if your phone allows it).
 
 ## Good to know
-- No root needed. No internet use, no accounts, no tracking — everything stays on your phone.
+- No root needed. No accounts, no tracking — everything stays on your phone.
+- **Updates:** when you open the app it asks GitHub whether there's a newer release (nothing about you is sent). A pop-up
+  sums up what's new, and you choose **Update now**, **Remind me later** or **Don't show again** for that version.
+  Turn checking off any time in Settings → Updates.
 - PlusKey changes system settings through Shizuku. Everything it changes (Eco mode, charging, status bar) is put back when you turn the feature off — but it's a hobby project, so use it at your own risk.
 - Not affiliated with OnePlus.
 

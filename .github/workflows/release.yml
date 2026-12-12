@@ -49,5 +49,11 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" PlusKey.apk --clobber
           else
-            gh release create "$TAG" PlusKey.apk --title "PlusKey ${TAG#v}" --generate-notes --target "$GITHUB_SHA"
+            # The short summary in release-notes/<version>.md is what the app's update pop-up shows.
+            NOTES="release-notes/${TAG#v}.md"
+            if [ -f "$NOTES" ]; then
+              gh release create "$TAG" PlusKey.apk --title "PlusKey ${TAG#v}" --notes-file "$NOTES" --target "$GITHUB_SHA"
+            else
+              gh release create "$TAG" PlusKey.apk --title "PlusKey ${TAG#v}" --generate-notes --target "$GITHUB_SHA"
+            fi
           fi

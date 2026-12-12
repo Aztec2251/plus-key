@@ -401,6 +401,8 @@ data class Config(
     val widgetItems: List<Action> = emptyList(),
     /** Notify (with a fix) when button access or Shizuku stops. */
     val watchdog: Boolean = true,
+    /** Check GitHub for a newer PlusKey when the app opens. */
+    val updateCheck: Boolean = true,
     /** Automatic backups into [backupFolder] (a folder you picked), every [backupEveryDays], keeping [backupKeep]. */
     val autoBackup: Boolean = false,
     val backupFolder: String = "",

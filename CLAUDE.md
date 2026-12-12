@@ -6,6 +6,9 @@
   and with the owner.
 - A fresh machine builds with a different debug key. An APK built that way will NOT install over the released app,
   so never hand one out as an update.
+- Every release needs `release-notes/<versionName>.md`: a brief, plain-language summary of what changes (a few
+  bullets, one per feature, newest first). The app's update pop-up shows exactly this text so people can decide
+  whether they want the update — keep it short and say what each change does for the user.
 - To release: bump `pkVersionCode` / `pkVersionName` in `gradle.properties`, commit, push, then push a tag `v<versionName>`.
   `.github/workflows/release.yml` builds, tests, checks the signature and publishes `PlusKey.apk` to the release.
   Download links point at `releases/latest/download/PlusKey.apk`.
