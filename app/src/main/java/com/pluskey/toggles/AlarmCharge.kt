@@ -66,7 +66,9 @@ object AlarmCharge {
             }
         }
 
-        if (!c.alarmCharge || alarm == null || p.getLong("active_for", 0) == alarm) return
+        PacedCharge.tick()
+        // Paced charging handles the alarm itself.
+        if (!c.alarmCharge || c.alarmChargePaced || alarm == null || p.getLong("active_for", 0) == alarm) return
         val at = alarm - c.alarmChargeMinutes * 60_000L
         if (at <= now) apply(ctx, full = true, alarm = alarm) // already inside the window
         else set(am, at, pi(ctx, ACTION_FULL))

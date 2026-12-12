@@ -72,6 +72,8 @@ object BypassCharge {
         val p = prefs(ctx)
         val ours = p.getBoolean("ours", false)
         if (!enabled && !ours) { _status.value = Status(level, plugged, null, null); return }
+        // Paced charging before an alarm drives bypass itself until it's done.
+        if (PacedCharge.active) { _status.value = Status(level, plugged, 100, null); return }
         FlowEngine.scope.launch {
             mutex.withLock {
                 val r = Toggles.exec("echo \"$(settings get system ${AlarmCharge.KEY}) $(settings get system $KEY)\"")

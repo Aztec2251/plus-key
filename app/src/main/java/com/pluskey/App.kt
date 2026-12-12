@@ -21,6 +21,7 @@ class App : Application() {
         com.pluskey.flow.FlowEngine.init(this)
         com.pluskey.toggles.AlarmCharge.schedule(this)
         com.pluskey.toggles.BypassCharge.init(this)
+        com.pluskey.toggles.PacedCharge.init(this)
         com.pluskey.shell.AdbWifi.init()
         com.pluskey.toggles.VideoRate.init(this)
         com.pluskey.toggles.StatusBarIcons.init(this)

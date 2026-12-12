@@ -188,7 +188,9 @@ fun AlarmChargeCard() {
     IconSection(R.drawable.ic_t_alarm, "Full charge before alarms") {
         SwitchRow("Charge limit to 100% before my alarm", cfg.alarmCharge) { v -> save { it.copy(alarmCharge = v) } }
         if (cfg.alarmCharge) {
-            PercentSlider("How long before", cfg.alarmChargeMinutes, 15..180, " min") { v -> save { it.copy(alarmChargeMinutes = (v / 5) * 5) } }
+            SwitchRow("Pace it with bypass charging, to be full right at the alarm", cfg.alarmChargePaced) { v -> save { it.copy(alarmChargePaced = v) } }
+            if (cfg.alarmChargePaced) PacedChargeSettings(cfg) { f -> save(f) }
+            else PercentSlider("How long before", cfg.alarmChargeMinutes, 15..180, " min") { v -> save { it.copy(alarmChargeMinutes = (v / 5) * 5) } }
             PercentSlider("Only alarms from", cfg.alarmChargeFrom, 0..23, ":00") { v -> save { it.copy(alarmChargeFrom = v) } }
             PercentSlider("Until", cfg.alarmChargeTo, 1..24, ":00") { v -> save { it.copy(alarmChargeTo = v) } }
             SwitchRow("Put the old limit back when the alarm rings or is cancelled", cfg.alarmChargeRestore) { v -> save { it.copy(alarmChargeRestore = v) } }
@@ -217,6 +219,7 @@ fun AlarmChargeCard() {
                 if (next == null) "No alarm set in your clock app."
                 else if (!com.pluskey.toggles.AlarmCharge.qualifies(next))
                     "Next alarm ${fmt.format(java.util.Date(next))} is outside ${cfg.alarmChargeFrom}:00–${cfg.alarmChargeTo}:00, so nothing changes."
+                else if (cfg.alarmChargePaced) "Next alarm ${fmt.format(java.util.Date(next))} → 100% by ${fmt.format(java.util.Date(next - cfg.alarmFullBefore * 60_000L))}"
                 else "Next alarm ${fmt.format(java.util.Date(next))} → 100% from ${fmt.format(java.util.Date(next - cfg.alarmChargeMinutes * 60_000L))}",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
             )
@@ -224,6 +227,32 @@ fun AlarmChargeCard() {
         Text("Uses your clock app's next alarm. Needs Shizuku.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+@Composable
+private fun PacedChargeSettings(cfg: com.pluskey.model.Config, save: ((com.pluskey.model.Config) -> com.pluskey.model.Config) -> Unit) {
+    val plan by com.pluskey.toggles.PacedCharge.plan.collectAsState()
+    val hint = MaterialTheme.colorScheme.onSurfaceVariant
+    Text("Plugged in with an alarm coming up (within 16 h), the limit goes to 100% and bypass charging switches on and off: " +
+        "paused, the phone runs from the charger and the battery rests; charging, it fills up. It checks every few minutes " +
+        "and on every % change, so it lands on 100% when your alarm rings.", style = MaterialTheme.typography.bodySmall, color = hint)
+    androidx.compose.foundation.layout.Row(horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)) {
+        androidx.compose.material3.FilterChip(cfg.alarmPaceEven, { save { it.copy(alarmPaceEven = true) } }, { Text("Spread over the night") })
+        androidx.compose.material3.FilterChip(!cfg.alarmPaceEven, { save { it.copy(alarmPaceEven = false) } }, { Text("As late as possible") })
+    }
+    Text(if (cfg.alarmPaceEven) "Charges in short bursts all night, keeping to a straight line from where it starts to 100% at the alarm."
+        else "Holds where it is, then charges in one go at the end. Gentlest on the battery: the less time it spends nearly full, the better.",
+        style = MaterialTheme.typography.bodySmall, color = hint)
+    PercentSlider("Be full this long before the alarm", cfg.alarmFullBefore, 0..60, " min") { v -> save { it.copy(alarmFullBefore = v) } }
+    plan?.let { p ->
+        Text(p.why, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+        Text("Now ${p.level}% · about ${p.etaMin} min of charging left" + (p.line?.let { " · on the line: $it%" } ?: ""),
+            style = MaterialTheme.typography.bodySmall, color = hint)
+    }
+    val learned = remember(plan) { com.pluskey.toggles.PacedCharge.measured() }
+    Text(if (learned.isEmpty()) "Charge speed: not measured yet, using typical figures. It measures this phone's speed at every % as it charges, so it gets more exact each night."
+        else "Charge speed measured at ${learned.size} levels (from ${"%.1f".format(learned.minOf { it.second })} to ${"%.1f".format(learned.maxOf { it.second })} min per %). Gets more exact each night.",
+        style = MaterialTheme.typography.bodySmall, color = hint)
 }
 
 @Composable

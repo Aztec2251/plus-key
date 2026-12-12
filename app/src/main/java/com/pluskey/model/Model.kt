@@ -366,6 +366,12 @@ data class Config(
     val alarmChargeFrom: Int = 2,
     /** …up to this hour (24 h clock). */
     val alarmChargeTo: Int = 10,
+    /** Instead of raising the limit at a set time: pace charging with bypass so it's full right at the alarm. */
+    val alarmChargePaced: Boolean = false,
+    /** Paced: spread the charging evenly over the night (else wait and charge as late as possible). */
+    val alarmPaceEven: Boolean = true,
+    /** Paced: be full this many minutes before the alarm. */
+    val alarmFullBefore: Int = 5,
     /** Turn on bypass charging while plugged in at the charge limit. */
     val bypassAtLimit: Boolean = false,
     /** Flashlight brightness when it's switched on, 1..100 % of the phone's maximum. */

@@ -248,6 +248,7 @@
             </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
         </receiver>
+        <receiver android:name=".toggles.PacedChargeReceiver" android:exported="false" />
         <receiver android:name=".toggles.AlarmChargeReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.app.action.NEXT_ALARM_CLOCK_CHANGED" />
