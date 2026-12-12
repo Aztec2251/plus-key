@@ -1,30 +1,60 @@
 # PlusKey
 
-Button remapper for the OnePlus 15, built around the Plus Key. Uses Shizuku for raw key access and setup.
+**Make the OnePlus Plus Key (and every other button) do whatever you want — plus automations, battery tools and refresh-rate control, all without root.**
 
-## Install & set up
-1. Install Shizuku and start it (wireless debugging).
-2. Install `PlusKey.apk`, open it, tap **Grant** on the Shizuku row.
-3. Tap **Set up everything with Shizuku**. This turns on accessibility and media access for you.
-4. Tap **Detect Plus Key** and press the Plus Key once. The defaults are applied automatically.
+Built for the OnePlus 15 on ColorOS / OxygenOS 16. Most features work on any recent Android phone; the Plus Key, charging and refresh-rate parts are OnePlus-specific.
 
-## Plus Key defaults
-| Press  | Action |
-|--------|--------|
-| Single | Smart play/pause: pause if playing, else resume the last player, else cold-start Spotify |
-| Double | Spotify play/pause: always Spotify, ignoring other players |
-| Triple | Camera |
-| Hold   | Flashlight |
+**[⬇ Download the latest APK](https://github.com/Aztec2251/plus-key/releases/latest/download/PlusKey.apk)** · [Website](https://aztec2251.github.io/plus-key/) · [All releases](https://github.com/Aztec2251/plus-key/releases)
 
-Each row can be changed from a dropdown. Multi-press window and hold time can be adjusted for each button.
+---
 
-## Pages
-- **Toggles**: shell-command switches, option cyclers (e.g. charge limit) and one-tap buttons, each with an optional Quick Settings tile. Switches can have a separate icon for when they're off.
-- **Flows**: Automate-style automations. Each one has triggers (*When*), optional checks (*Only if*) and blocks (*Do*). Blocks come in 14 categories, and If, Repeat, Wait until and parallel branches can be nested. Text fields accept `{variables}`. Run a flow by hand, from the Plus Key (*Run a flow*), or from a toggle with `@flow Name`.
-  Flows can have folders, their own Quick Settings tile or home-screen shortcut, and a history of recent runs. Each block has a **Test this block** button.
-- **Plus Key**: single, double, triple, hold and press-then-hold. Rules can apply only in one app and/or only with the screen off, on the lock screen or unlocked. Includes a liquid-glass quick menu popup that bends the screen behind it at its edges (grid or list, app icons, live toggle states, up to 12 items). Every press can have its own vibration (a style or a custom pattern), and there are ringer actions (cycle, sound, vibrate, silent).
-- **Terminal**: type or paste shell commands and run them through Shizuku as the ADB shell user. Each result has a Copy button above it, which copies the command, its output and the exit code. Recent commands are remembered, favorites can be starred, and there's a library of handy read-only commands. Text size, line wrap and saving the output to a file are under Options. A command can be stopped or given a time limit.
-- **More** (the round button next to the bar): **Look** (accent color, colored background lights or your own picture with darken and blur, panel darkness), **Settings** (vibration, flashlight brightness, turning wireless debugging off once Shizuku runs, music app, lock-screen player apps), **Battery** (full charge before alarms, bypass charging at the charge limit, idle battery saver, and limits per app: block wakelocks and background work per app, one by one or in bulk: selected apps, all except selected, or all), **Backup** and **Tools** (button tester, screen capture).
+## What it does
 
-## Rebuild
-`./gradlew assembleRelease` (needs Android SDK 36, JDK 17+). Tests: `./gradlew testReleaseUnitTest`. Output: `app/build/outputs/apk/release/app-release.apk`.
+### Buttons
+- **Remap the Plus Key and any other button** — single, double, triple press, hold, and press-then-hold.
+- **Morse-style press patterns** (e.g. short-short-long) on any key.
+- **Rules** per app, or only with the screen off / on the lock screen / unlocked.
+- **Replace or add to** a button's normal action. Power button supported (keeps turning the screen off).
+- **Emergency off:** hold power for 10 seconds and every remap switches off.
+- **Liquid-glass quick menu** that pops up from the Plus Key, with live toggles — per app if you like.
+- **Ringer cycle** with a ColorOS-style popup that grows out of the button.
+
+### Automation
+- **Flows:** Automate-style automations — triggers (*When*), checks (*Only if*) and actions (*Do*), with If/Repeat/Wait and `{variables}`.
+- **Toggles:** your own shell-command switches and option cyclers, each with an optional Quick Settings tile.
+- **Status bar icons by connection:** pick which icons show depending on Wi-Fi and Bluetooth.
+- **Terminal** that runs commands as the ADB shell user, with saved scripts and a logcat viewer.
+- Home screen widget, custom haptics, automatic backups.
+
+### Battery
+- **Battery dashboard** — accurate per-charge sessions, screen-on/off drain, per-app usage, health.
+- **Eco mode** — everything Android's battery saver does (forced deep sleep after as little as 15 s, background limits, location off, Data Saver…), piece by piece, without the slowdown.
+- **Paced overnight charging** — switches bypass charging on and off so the battery reaches 100% exactly when your alarm rings. Learns your phone's charging speed.
+- Bypass charging at the charge limit, full charge before alarms.
+
+### Display
+- **Refresh rate per app**, a separate rate for system UI, and Gaming mode.
+- **60 Hz while a video plays** — and for Reels / video feeds — back to full speed while you scroll.
+
+## Install
+
+1. Install **[Shizuku](https://shizuku.rikka.app/)** and start it (via Wireless debugging — Shizuku's own guide walks you through it).
+2. Download **[PlusKey.apk](https://github.com/Aztec2251/plus-key/releases/latest/download/PlusKey.apk)** and install it (allow installing from your browser if asked).
+3. Open PlusKey and tap **Grant** on the Shizuku row.
+4. Tap **Set up everything with Shizuku** — it turns on the accessibility and notification access it needs.
+5. Tap **Detect Plus Key** and press the Plus Key once.
+
+Shizuku has to be started again after each reboot (or set it to start on boot if your phone allows it).
+
+## Good to know
+- No root needed. No internet use, no accounts, no tracking — everything stays on your phone.
+- PlusKey changes system settings through Shizuku. Everything it changes (Eco mode, charging, status bar) is put back when you turn the feature off — but it's a hobby project, so use it at your own risk.
+- Not affiliated with OnePlus.
+
+## Build it yourself
+Needs Android SDK 36 and JDK 17+.
+
+```
+./gradlew assembleRelease          # app/build/outputs/apk/release/app-release.apk
+./gradlew testReleaseUnitTest      # tests
+```

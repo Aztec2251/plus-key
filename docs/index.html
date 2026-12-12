@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlusKey — do more with every button</title>
+<meta name="description" content="Remap the OnePlus Plus Key and every other button, build automations, and get serious battery and refresh-rate control. No root.">
+<meta property="og:title" content="PlusKey">
+<meta property="og:description" content="Remap the OnePlus Plus Key and every other button, automations, battery and refresh-rate control. No root.">
+<meta name="theme-color" content="#0b0b10">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%23FF5A3C'/%3E%3Cpath d='M32 16v32M16 32h32' stroke='white' stroke-width='7' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b0b10; --panel: #15151c; --line: #26262f; --text: #f2f2f5; --muted: #a0a0ad;
+    --accent: #ff5a3c; --accent2: #ff9a5c;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  nav { position: sticky; top: 0; z-index: 10; backdrop-filter: blur(14px); background: rgba(11,11,16,.72); border-bottom: 1px solid var(--line); }
+  nav .wrap { display: flex; align-items: center; height: 60px; gap: 24px; }
+  .logo { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; }
+  .logo i { width: 28px; height: 28px; border-radius: 9px; background: var(--accent); display: grid; place-items: center; font-style: normal; font-weight: 800; color: #fff; }
+  nav .links { margin-left: auto; display: flex; gap: 22px; font-size: 15px; color: var(--muted); }
+  nav .links a { text-decoration: none; } nav .links a:hover { color: var(--text); }
+
+  header { position: relative; overflow: hidden; padding: 96px 0 80px; }
+  header::before { content: ""; position: absolute; inset: -30% -10% auto auto; width: 720px; height: 720px; border-radius: 50%;
+    background: radial-gradient(circle, rgba(255,90,60,.30), transparent 62%); filter: blur(10px); }
+  .hero { position: relative; display: grid; grid-template-columns: 1.15fr .85fr; gap: 48px; align-items: center; }
+  .tag { display: inline-block; padding: 5px 12px; border: 1px solid var(--line); border-radius: 99px; color: var(--muted); font-size: 13px; margin-bottom: 20px; }
+  h1 { font-size: clamp(40px, 6vw, 64px); line-height: 1.05; letter-spacing: -.03em; }
+  h1 span { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lead { color: var(--muted); font-size: 19px; margin: 22px 0 32px; max-width: 34em; }
+  .cta { display: flex; gap: 12px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 22px; border-radius: 14px; font-weight: 600; text-decoration: none; transition: transform .15s, box-shadow .15s; }
+  .btn.primary { background: var(--accent); color: #fff; box-shadow: 0 8px 30px rgba(255,90,60,.35); }
+  .btn.primary:hover { transform: translateY(-2px); box-shadow: 0 12px 36px rgba(255,90,60,.45); }
+  .btn.ghost { border: 1px solid var(--line); } .btn.ghost:hover { background: var(--panel); }
+  .small { color: var(--muted); font-size: 13px; margin-top: 14px; }
+
+  /* Phone with the Plus Key glowing */
+  .phone { justify-self: center; position: relative; width: 250px; height: 520px; border-radius: 44px; background: linear-gradient(160deg, #2a2a33, #111116);
+    border: 1px solid #3a3a45; box-shadow: 0 40px 80px rgba(0,0,0,.6), inset 0 0 0 7px #0d0d12; }
+  .screen { position: absolute; inset: 9px; border-radius: 36px; overflow: hidden; background: linear-gradient(180deg, #17121a, #0d0d12); }
+  .key { position: absolute; left: -5px; top: 120px; width: 6px; height: 46px; border-radius: 4px 0 0 4px; background: #555; }
+  .glow { position: absolute; left: 2px; top: 112px; width: 56px; height: 62px; border-radius: 50%;
+    background: radial-gradient(circle at 0 50%, rgba(255,90,60,.95), rgba(255,90,60,.0) 70%); animation: pulse 2.6s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity: .35 } 50% { opacity: 1 } }
+  .menu { position: absolute; left: 22px; right: 22px; top: 150px; padding: 14px; border-radius: 24px;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); backdrop-filter: blur(8px);
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; animation: pop 2.6s ease-in-out infinite; transform-origin: 0 0; }
+  @keyframes pop { 0%,12% { opacity: 0; transform: scale(.6) } 25%,80% { opacity: 1; transform: scale(1) } 100% { opacity: 0; transform: scale(.6) } }
+  .menu b { aspect-ratio: 1; border-radius: 14px; background: rgba(255,255,255,.08); display: grid; place-items: center; font-size: 20px; font-weight: 400; }
+  .menu b.on { background: var(--accent); }
+  .status { position: absolute; top: 18px; left: 26px; right: 26px; display: flex; justify-content: space-between; font-size: 12px; color: #ddd; }
+
+  section { padding: 80px 0; border-top: 1px solid var(--line); }
+  h2 { font-size: 34px; letter-spacing: -.02em; margin-bottom: 10px; }
+  .sub { color: var(--muted); margin-bottom: 40px; max-width: 40em; }
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 24px; transition: border-color .2s, transform .2s; }
+  .card:hover { border-color: rgba(255,90,60,.5); transform: translateY(-3px); }
+  .card .ic { width: 42px; height: 42px; border-radius: 12px; background: rgba(255,90,60,.14); color: var(--accent); display: grid; place-items: center; font-size: 21px; margin-bottom: 16px; }
+  .card h3 { font-size: 18px; margin-bottom: 8px; }
+  .card p { color: var(--muted); font-size: 15px; }
+  .card ul { color: var(--muted); font-size: 15px; padding-left: 18px; margin-top: 8px; }
+
+  .wide { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+  .feature { background: linear-gradient(135deg, rgba(255,90,60,.12), rgba(255,90,60,.02)); border: 1px solid rgba(255,90,60,.25); border-radius: 20px; padding: 28px; }
+  .feature h3 { font-size: 20px; margin-bottom: 8px; }
+  .feature p { color: var(--muted); }
+  .bar { height: 10px; border-radius: 99px; background: #26262f; margin-top: 18px; overflow: hidden; position: relative; }
+  .bar i { position: absolute; inset: 0 auto 0 0; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent2)); animation: fill 6s steps(12) infinite; }
+  @keyframes fill { 0% { width: 55% } 100% { width: 100% } }
+  .tl { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 8px; }
+
+  ol.steps { counter-reset: s; list-style: none; padding: 0; display: grid; gap: 12px; max-width: 760px; }
+  ol.steps li { counter-increment: s; position: relative; padding: 18px 20px 18px 66px; background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+  ol.steps li::before { content: counter(s); position: absolute; left: 18px; top: 16px; width: 32px; height: 32px; border-radius: 10px; background: var(--accent); color: #fff; display: grid; place-items: center; font-weight: 700; }
+  ol.steps li span { color: var(--muted); display: block; font-size: 14px; }
+
+  .faq { display: grid; gap: 10px; max-width: 760px; }
+  details { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p { color: var(--muted); margin-top: 10px; }
+
+  footer { border-top: 1px solid var(--line); padding: 36px 0 48px; color: var(--muted); font-size: 14px; }
+  footer .wrap { display: flex; gap: 20px; flex-wrap: wrap; justify-content: space-between; }
+
+  @media (max-width: 860px) {
+    .hero { grid-template-columns: 1fr; } .phone { margin-top: 20px; }
+    .grid { grid-template-columns: 1fr 1fr; } .wide { grid-template-columns: 1fr; }
+    nav .links { display: none; }
+  }
+  @media (max-width: 560px) { .grid { grid-template-columns: 1fr; } header { padding-top: 56px; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } .menu { opacity: 1; } }
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="logo" href="#"><i>+</i>PlusKey</a>
+  <div class="links"><a href="#features">Features</a><a href="#battery">Battery</a><a href="#install">Install</a><a href="#faq">FAQ</a>
+    <a href="https://github.com/Aztec2251/plus-key">GitHub</a></div>
+</div></nav>
+
+<header><div class="wrap hero">
+  <div>
+    <div class="tag">For the OnePlus 15 · No root · Free</div>
+    <h1>Do <span>more</span> with every button.</h1>
+    <p class="lead">Turn the Plus Key into a launcher, a quick menu or a Morse-code keypad. Automate your phone,
+      squeeze out more battery than battery saver, and take control of the refresh rate.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/Aztec2251/plus-key/releases/latest/download/PlusKey.apk">⬇ Download APK</a>
+      <a class="btn ghost" href="#install">How to install</a>
+    </div>
+    <p class="small" id="ver">Android app · needs Shizuku</p>
+  </div>
+  <div class="phone" aria-hidden="true">
+    <div class="key"></div>
+    <div class="screen">
+      <div class="status"><span>9:41</span><span>⚡ 100%</span></div>
+      <div class="menu"><b class="on">☀</b><b>♫</b><b class="on">◐</b><b>✈</b><b class="on">⌁</b><b>◎</b></div>
+    </div>
+    <div class="glow"></div>
+  </div>
+</div></header>
+
+<section id="features"><div class="wrap">
+  <h2>Everything it does</h2>
+  <p class="sub">One app instead of five. Everything is set up from the phone — no computer needed after Shizuku is running.</p>
+  <div class="grid">
+    <div class="card"><div class="ic">＋</div><h3>Remap any button</h3>
+      <p>Single, double, triple, hold and press-then-hold on the Plus Key, volume keys and more.</p>
+      <ul><li>Morse-style patterns</li><li>Rules per app or screen state</li><li>Hold power 10 s = all remaps off</li></ul></div>
+    <div class="card"><div class="ic">◫</div><h3>Liquid-glass quick menu</h3>
+      <p>A menu that pops out of the Plus Key with your toggles and apps — and a different one per app if you want.</p></div>
+    <div class="card"><div class="ic">⟳</div><h3>Flows</h3>
+      <p>Automations with triggers, checks and actions: If, Repeat, Wait, variables, and a test button on every block.</p></div>
+    <div class="card"><div class="ic">◉</div><h3>Toggles &amp; tiles</h3>
+      <p>Make your own switches from shell commands, each with a Quick Settings tile and a home-screen widget.</p></div>
+    <div class="card"><div class="ic">≋</div><h3>Status bar by connection</h3>
+      <p>Choose which status-bar icons show on Wi-Fi, on mobile data or with Bluetooth connected.</p></div>
+    <div class="card"><div class="ic">▭</div><h3>Refresh rate control</h3>
+      <p>A rate per app, Gaming mode, and 60 Hz while a video or Reels play — full speed again as soon as you scroll.</p></div>
+    <div class="card"><div class="ic">🔔</div><h3>Ringer cycle</h3>
+      <p>Cycle sound → vibrate → silent with a press, with a ColorOS-style icon that grows out of the button.</p></div>
+    <div class="card"><div class="ic">〰</div><h3>Haptic designer</h3>
+      <p>Draw your own vibration patterns and give every press its own feel.</p></div>
+    <div class="card"><div class="ic">&gt;_</div><h3>Terminal</h3>
+      <p>Run commands as the ADB shell user, save scripts, and watch logcat without a computer.</p></div>
+  </div>
+</div></section>
+
+<section id="battery"><div class="wrap">
+  <h2>Battery, taken seriously</h2>
+  <p class="sub">Accurate readings, and savings that don't make the phone feel slow.</p>
+  <div class="grid">
+    <div class="card"><div class="ic">▤</div><h3>Battery dashboard</h3>
+      <p>Per-charge sessions, screen-on and screen-off drain, per-app use and battery health — calibrated against the phone's own charge counter.</p></div>
+    <div class="card"><div class="ic">❦</div><h3>Eco mode</h3>
+      <p>Everything battery saver does, piece by piece, without the CPU slowdown.</p>
+      <ul><li>Forced deep sleep after 15 s</li><li>Background apps held back</li><li>Location off, Data Saver, refresh cap</li></ul></div>
+    <div class="card"><div class="ic">⚡</div><h3>Bypass charging</h3>
+      <p>At your charge limit the phone runs straight off the charger, so the battery rests instead of cycling.</p></div>
+  </div>
+  <div class="wide">
+    <div class="feature"><h3>Full exactly when your alarm rings</h3>
+      <p>Plug in at night and PlusKey switches bypass charging on and off so the battery reaches 100% right at your alarm —
+        not hours before. It learns how fast your phone charges at every percent, so it gets more exact each night.</p>
+      <div class="bar"><i></i></div><div class="tl"><span>23:00 · 55%</span><span>⏰ 7:00 · 100%</span></div></div>
+    <div class="feature"><h3>Everything is put back</h3>
+      <p>Every setting PlusKey changes is saved on the phone first and restored when you switch the feature off — even after a restart.</p></div>
+  </div>
+</div></section>
+
+<section id="install"><div class="wrap">
+  <h2>Install in five minutes</h2>
+  <p class="sub">PlusKey uses Shizuku to get the extra access it needs — no root, no unlocking.</p>
+  <ol class="steps">
+    <li>Install and start Shizuku<span>Get it from <a href="https://shizuku.rikka.app/">shizuku.rikka.app</a> or the Play Store and start it with Wireless debugging — its guide walks you through it.</span></li>
+    <li>Download PlusKey<span><a href="https://github.com/Aztec2251/plus-key/releases/latest/download/PlusKey.apk">PlusKey.apk</a> — allow your browser to install apps if asked.</span></li>
+    <li>Grant Shizuku<span>Open PlusKey and tap <b>Grant</b> on the Shizuku row.</span></li>
+    <li>Set everything up<span>Tap <b>Set up everything with Shizuku</b> — it turns on the accessibility and notification access it needs.</span></li>
+    <li>Detect the Plus Key<span>Tap <b>Detect Plus Key</b> and press it once. Done.</span></li>
+  </ol>
+</div></section>
+
+<section id="faq"><div class="wrap">
+  <h2>Questions</h2>
+  <div class="faq">
+    <details><summary>Does it need root?</summary><p>No. It uses Shizuku, which runs with the same access as a computer connected over ADB.</p></details>
+    <details><summary>Will it work on my phone?</summary><p>It's made for the OnePlus 15 on Android 16. Remapping, flows, toggles and the terminal work on most recent Android phones; the Plus Key, charging and refresh-rate features are OnePlus-specific.</p></details>
+    <details><summary>Does it collect any data?</summary><p>No. There are no accounts, no analytics and no internet use. Everything stays on your phone.</p></details>
+    <details><summary>Why do I have to start Shizuku again after a reboot?</summary><p>Wireless debugging switches off when the phone restarts, so Shizuku stops too. Open Shizuku and start it again — PlusKey can remind you.</p></details>
+    <details><summary>Something went wrong with my buttons!</summary><p>Hold the power button for 10 seconds: every remap switches off until you turn them back on in the app.</p></details>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <span>PlusKey — a hobby project. Use at your own risk. Not affiliated with OnePlus.</span>
+  <a href="https://github.com/Aztec2251/plus-key">Source on GitHub</a>
+</div></footer>
+
+<script>
+  // Show the latest version number next to the download button.
+  fetch("https://api.github.com/repos/Aztec2251/plus-key/releases/latest").then(r => r.ok ? r.json() : null).then(r => {
+    if (r && r.tag_name) document.getElementById("ver").textContent = "Version " + r.tag_name.replace(/^v/, "") + " · Android app · needs Shizuku";
+  }).catch(() => {});
+</script>
+</body>
+</html>
