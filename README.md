@@ -55,7 +55,7 @@ Shizuku has to be started again after each reboot (or set it to start on boot if
 - Not affiliated with OnePlus.
 
 ## Contributing
-It's open source under the [MIT License](LICENSE) — fork it, fix it, send a pull request.
+The code is public so you can see how it works, but it isn't open source: all rights are reserved. You're welcome to download and use the app. Suggestions and pull requests are welcome.
 The `claude/watch-companion` branch has an unfinished Wear OS companion app that doesn't work yet, if you fancy getting it going.
 
 ## Build it yourself
