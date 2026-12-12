@@ -4,7 +4,7 @@
 > The working app is on [`main`](https://github.com/Aztec2251/plus-key) — download it from
 > [Releases](https://github.com/Aztec2251/plus-key/releases/latest).
 >
-> If you'd like to try getting it working, go for it — it's MIT licensed like the rest of PlusKey, and pull requests are welcome.
+> If you'd like to try getting it working, pull requests are welcome.
 > This branch's app also isn't signed with the release key, so it won't install over the released app.
 
 # PlusKey
