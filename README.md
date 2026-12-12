@@ -51,6 +51,10 @@ Shizuku has to be started again after each reboot (or set it to start on boot if
 - PlusKey changes system settings through Shizuku. Everything it changes (Eco mode, charging, status bar) is put back when you turn the feature off — but it's a hobby project, so use it at your own risk.
 - Not affiliated with OnePlus.
 
+## Contributing
+It's open source under the [MIT License](LICENSE) — fork it, fix it, send a pull request.
+The `claude/watch-companion` branch has an unfinished Wear OS companion app that doesn't work yet, if you fancy getting it going.
+
 ## Build it yourself
 Needs Android SDK 36 and JDK 17+.
 
@@ -58,3 +62,4 @@ Needs Android SDK 36 and JDK 17+.
 ./gradlew assembleRelease          # app/build/outputs/apk/release/app-release.apk
 ./gradlew testReleaseUnitTest      # tests
 ```
+Builds of your own are signed with your debug key, so they won't install over the released app (uninstall it first).

@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -6,6 +7,12 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
 }
+
+val ks = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun sign(prop: String, env: String): String? = ks.getProperty(prop) ?: System.getenv(env)?.takeIf { it.isNotEmpty() }
 
 android {
     namespace = "com.pluskey"
@@ -20,6 +27,18 @@ android {
     }
 
 
+    // Release signing: keystore.properties (local, never committed) or PK_* environment variables (GitHub Actions).
+    // Without either, release builds fall back to the debug key, so anyone can still build it themselves.
+    val releaseStore = sign("storeFile", "PK_KEYSTORE")
+    signingConfigs {
+        if (releaseStore != null && file(releaseStore).exists()) create("release") {
+            storeFile = file(releaseStore)
+            storePassword = sign("storePassword", "PK_KEYSTORE_PASSWORD")
+            keyAlias = sign("keyAlias", "PK_KEY_ALIAS")
+            keyPassword = sign("keyPassword", "PK_KEY_PASSWORD")
+        }
+    }
+
     buildFeatures {
         compose = true
         aidl = true
@@ -31,8 +50,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Signed with the debug key so it can be sideloaded straight away.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

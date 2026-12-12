@@ -6,3 +6,7 @@ local.properties
 *.iml
 .kotlin/
 PlusKey.apk
+keystore.properties
+*.jks
+*.keystore
+*.p12
