@@ -403,7 +403,7 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
                 }
               }
             }
-            TextButton({ adding = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
+            if (f.isSeveral) TextButton({ adding = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
                 Text("+ Add a value")
             }
             Text(if (f.isSeveral) "Tap a value to name it, drag ⠿ to reorder. Change the setting in the Settings app and come back to add more."
@@ -431,6 +431,9 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
             onDismissRequest = { adding = false },
             title = { Text("Add a value") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Only add a value if you know this setting accepts it. Your phone may ignore values it doesn't " +
+                    "accept, so PlusKey can't promise a typed-in value will work. Use Test to check it.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(value, { value = it }, singleLine = true, label = { Text("Value") })
                 OutlinedTextField(name, { name = it.take(24) }, singleLine = true, label = { Text("Name (optional)") })
             } },
