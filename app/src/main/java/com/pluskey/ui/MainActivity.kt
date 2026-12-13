@@ -515,6 +515,7 @@ private fun PlusKeyCard() {
             Button({ usePlusKey(735, 0) }, Modifier.fillMaxWidth()) { Text("Use OnePlus 15 Plus Key (scan code 735)") }
             OutlinedButton({ recording = true }, Modifier.fillMaxWidth()) { Text("Detect it instead") }
         } else {
+            KeyLightRow(key)
             KeyPresses(key)
             Row {
                 TextButton({ recording = true }) { Text("Re-detect") }
@@ -570,6 +571,7 @@ private fun KeyCard(key: KeyConfig) {
     var renaming by remember { mutableStateOf(false) }
     var forgetting by remember { mutableStateOf(false) }
     Section(key.label) {
+        KeyLightRow(key)
         val mapped = key.patterns || Store.config.collectAsState().value.bindings.any { it.keyId == key.id }
         Text(if (mapped) "Presses you leave on None keep doing what this button normally does."
             else "New button: pick an action for a press or turn on press patterns to keep it. Otherwise it isn't saved when you leave.",

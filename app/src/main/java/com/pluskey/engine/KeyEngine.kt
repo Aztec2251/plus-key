@@ -24,7 +24,8 @@ class KeyEngine(private val host: Host) {
         /** A consumed key produced a gesture with no rule here: do what the key normally does. */
         fun passthrough(key: KeyConfig, gesture: Gesture)
         /** The Plus Key went down (with something mapped to it) or up: light the edge. */
-        fun plusLight(down: Boolean) {}
+        /** Light the screen edge next to [key] while it's held (each button's own light settings). */
+        fun keyLight(key: KeyConfig, down: Boolean) {}
         fun easterEgg() {}
     }
 
@@ -114,9 +115,7 @@ class KeyEngine(private val host: Host) {
         if (down) {
             if (s.pressed) return // auto-repeat or duplicate
             s.pressed = true
-            val plus = key.id == Store.current.plusKeyId
-            if (plus && (consumed || rulesFor(key).isNotEmpty() || flowGestures(key).isNotEmpty()))
-                host.plusLight(true)
+            if (consumed || rulesFor(key).isNotEmpty() || flowGestures(key).isNotEmpty()) host.keyLight(key, true)
             s.downAt = now()
             if (s.downAt - s.lastUp >= eggGap) s.eggLongs = 0
             s.longFired = false
@@ -141,7 +140,7 @@ class KeyEngine(private val host: Host) {
         } else {
             if (!s.pressed) return
             s.pressed = false
-            if (key.id == Store.current.plusKeyId) host.plusLight(false)
+            host.keyLight(key, false)
             s.longTask?.let(handler::removeCallbacks)
             val plus = key.id == Store.current.plusKeyId
             if (s.longFired) {
@@ -184,7 +183,7 @@ class KeyEngine(private val host: Host) {
             s.consumed = consumed
             s.downAt = android.os.SystemClock.uptimeMillis()
             s.finishTask?.let(handler::removeCallbacks); s.finishTask = null
-            if (key.id == Store.current.plusKeyId && (consumed || wanted(key).isNotEmpty())) host.plusLight(true)
+            if (consumed || wanted(key).isNotEmpty()) host.keyLight(key, true)
             s.longFired = false
             s.holdActed = false
             val task = Runnable {
@@ -207,7 +206,7 @@ class KeyEngine(private val host: Host) {
         if (!s.pressed) return
         s.pressed = false
         val plus = key.id == Store.current.plusKeyId
-        if (plus) host.plusLight(false)
+        host.keyLight(key, false)
         s.longTask?.let(handler::removeCallbacks)
         val long = now() - s.downAt >= key.longPressMs
         if (plus) {

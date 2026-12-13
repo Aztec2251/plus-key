@@ -20,7 +20,23 @@ import kotlin.math.pow
  * Its color, brightness, fade, size and position are set on the Look page.
  */
 class KeyGlow(private val ctx: Context) {
+    /** Where a light sits: [right] edge or left, middle [pos] and length [size] in tenths of a % of the height. */
+    data class Spot(val right: Boolean, val pos: Int, val size: Int)
+
     companion object {
+        /** The Plus Key's light, from the Look page. */
+        fun plusSpot(look: Look = Store.current.look) = Spot(look.lightRight, look.lightPosK, look.lightKey)
+
+        /** A button's light, or null when it's switched off. */
+        fun spotFor(key: com.pluskey.model.KeyConfig): Spot? {
+            val c = Store.current
+            if (key.id == c.plusKeyId) return if (c.look.lightOn) plusSpot(c.look) else null
+            return if (key.light.on) Spot(key.light.right, key.light.pos, key.light.size) else null
+        }
+
+        /** Unsaved spot shown while a button's light is being adjusted. */
+        @Volatile var draftSpot: Spot? = null
+
         /** How far down the screen the Plus Key is, 0..1. */
         fun keyY(look: Look = Store.current.look) = look.lightPosK.coerceIn(0, 1000) / 1000f
 
@@ -65,13 +81,19 @@ half4 main(float2 xy) {
         private fun a(c: Int, alpha: Float) = (c and 0x00FFFFFF) or ((alpha.coerceIn(0f, 1f) * 255).toInt() shl 24)
 
         /** Draws the light at [level] (0..1) on a w×h canvas. Shared by the overlay and the Look page preview. */
-        fun paint(canvas: Canvas, w: Float, h: Float, level: Float, look: Look) {
+        fun paint(canvas: Canvas, w: Float, h: Float, level: Float, look: Look, spot: Spot = plusSpot(look)) {
             if (level <= 0.001f || look.lightIntensity <= 0) return
+            if (spot.right) {
+                // Right edge: draw the left-edge light mirrored (still in the phone's upright coordinates).
+                canvas.save(); canvas.translate(w, 0f); canvas.scale(-1f, 1f)
+                paint(canvas, w, h, level, look, spot.copy(right = false))
+                canvas.restore(); return
+            }
             val color = (if (look.lightAccent) look.accent else look.lightColor).toInt()
-            val cy = h * keyY(look)
+            val cy = h * spot.pos.coerceIn(0, 1000) / 1000f
             // The source is a strip along the edge as long as the key, lit evenly along its length;
             // the light falls off with the distance from that strip, so it reads as the key glowing.
-            val half = h * look.lightKey.coerceIn(5, 400) / 1000f / 2f
+            val half = h * spot.size.coerceIn(5, 400) / 1000f / 2f
             val reach = w * look.lightReach.coerceIn(3, 150) / 100f * (0.85f + 0.15f * level)
             val peak = look.lightIntensity.coerceIn(0, 100) / 100f * 0.9f * level
             // Brightness falls off as (1 - d)^p: a higher fade gives a steeper drop away from the key.
@@ -118,20 +140,23 @@ half4 main(float2 xy) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private var view: GlowView? = null
     private var held = false
+    /** The light being shown (the last button pressed, or the one being adjusted). */
+    @Volatile private var spot: Spot = plusSpot()
 
     init { active = this }
 
     /** Keeps the light on (Look page "Show on the edge") until called with false. */
-    fun hold(on: Boolean) {
+    fun hold(on: Boolean, at: Spot? = null) {
         held = on
+        if (on) spot = at ?: plusSpot()
         if (on) { val v = view ?: runCatching { add() }.getOrNull() ?: return; v.invalidate(); animateTo(1f, Store.current.look.lightInMs.coerceIn(0, 3000).toLong()) {} }
         else release()
     }
     private var anim: ValueAnimator? = null
     private var level = 0f
 
-    fun press() {
-        if (!Store.current.look.lightOn) return
+    fun press(at: Spot) {
+        spot = at
         val v = view ?: runCatching { add() }.getOrNull() ?: return
         v.invalidate()
         animateTo(1f, Store.current.look.lightInMs.coerceIn(0, 3000).toLong()) {}
@@ -164,7 +189,7 @@ half4 main(float2 xy) {
     }
 
     private fun add(): GlowView {
-        val v = GlowView(ctx)
+        val v = GlowView(ctx) { spot }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -186,18 +211,20 @@ half4 main(float2 xy) {
         view = null
     }
 
-    private class GlowView(ctx: Context) : View(ctx) {
+    private class GlowView(ctx: Context, val spotNow: () -> Spot) : View(ctx) {
         var level = 0f
         override fun onDraw(canvas: Canvas) {
             // The key is on the phone's edge, not the screen's: when the screen is turned, turn the drawing back
             // so the light stays on the same physical edge (drawn in the phone's upright coordinates).
             val w = width.toFloat(); val h = height.toFloat()
             val look = draft ?: Store.current.look
+            // While the Plus Key's light is being adjusted on the Look page, follow the unsaved sliders.
+            val sp = draftSpot ?: draft?.let { d -> spotNow().takeIf { it == plusSpot() }?.let { plusSpot(d) } } ?: spotNow()
             when (display?.rotation ?: android.view.Surface.ROTATION_0) {
-                android.view.Surface.ROTATION_90 -> { canvas.translate(0f, h); canvas.rotate(-90f); paint(canvas, h, w, level, look) }
-                android.view.Surface.ROTATION_270 -> { canvas.translate(w, 0f); canvas.rotate(90f); paint(canvas, h, w, level, look) }
-                android.view.Surface.ROTATION_180 -> { canvas.translate(w, h); canvas.rotate(180f); paint(canvas, w, h, level, look) }
-                else -> paint(canvas, w, h, level, look)
+                android.view.Surface.ROTATION_90 -> { canvas.translate(0f, h); canvas.rotate(-90f); paint(canvas, h, w, level, look, sp) }
+                android.view.Surface.ROTATION_270 -> { canvas.translate(w, 0f); canvas.rotate(90f); paint(canvas, h, w, level, look, sp) }
+                android.view.Surface.ROTATION_180 -> { canvas.translate(w, h); canvas.rotate(180f); paint(canvas, w, h, level, look, sp) }
+                else -> paint(canvas, w, h, level, look, sp)
             }
         }
 

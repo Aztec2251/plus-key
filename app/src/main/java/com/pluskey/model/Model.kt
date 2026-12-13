@@ -25,6 +25,18 @@ data class KeyConfig(
      * so they always keep their usual job.
      */
     val replace: Boolean = true,
+    /** The light on the screen edge next to this button while it's pressed (the Plus Key's lives in [Look]). */
+    val light: KeyLight = KeyLight(),
+)
+
+/** Where a button's light shows: which edge, how far down its middle is and how long the lit strip is
+ *  (both in tenths of a % of the screen height), always measured with the phone upright. */
+@Serializable
+data class KeyLight(
+    val on: Boolean = true,
+    val right: Boolean = true,
+    val pos: Int = 320,
+    val size: Int = 120,
 )
 
 /** [code]: the press sequence, S = short, L = long. [pattern] = only offered with press patterns on. */
@@ -442,6 +454,8 @@ data class Look(
     /** Where the middle of the Plus Key is, in tenths of a % of the way down the screen (240 = 24%).
      *  The quick menu grows from here too. */
     val lightPosK: Int = 240,
+    /** The Plus Key's light on the right edge instead of the left. */
+    val lightRight: Boolean = false,
     /** How long the light takes to come on when pressed, and to disappear when let go, in ms. */
     val lightInMs: Int = 140,
     val lightOutMs: Int = 420,

@@ -137,9 +137,11 @@ fun LookScreen() {
         }
     }
 
-    IconSection(R.drawable.ic_t_flashlight, "Plus Key light") {
+    IconSection(R.drawable.ic_t_flashlight, "Button light") {
+        Text("Color, brightness and fade apply to every button's light. Each button's side and position are on its card on the Plus Key page.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         SwitchRow("Light up the edge when the Plus Key is pressed", look.lightOn) { v -> saveLook { it.copy(lightOn = v) } }
-        if (look.lightOn) LightSettings(look) { title, cur, set -> pick(title, cur, set) }
+        LightSettings(look) { title, cur, set -> pick(title, cur, set) }
     }
 
     IconSection(R.drawable.ic_more, "Quick menu glass") {
@@ -270,6 +272,11 @@ private fun LightSettings(saved: Look, pick: (String, Long, (Long) -> Unit) -> U
                     pick("Light color", look.lightColor) { c -> saveLook { it.copy(lightColor = c, lightAccent = false) } }
                 }
             }
+            Text("Side", style = MaterialTheme.typography.labelLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(!look.lightRight, { done(look.copy(lightRight = false)) }, { Text("Left") })
+                FilterChip(look.lightRight, { done(look.copy(lightRight = true)) }, { Text("Right") })
+            }
             OutlinedButton({ svc?.previewLight() }, enabled = svc != null) { Text("Flash it") }
         }
     }
@@ -303,7 +310,7 @@ private fun LightSettings(saved: Look, pick: (String, Long, (Long) -> Unit) -> U
 
 /** A slider that reports every move (for live preview) and saves when let go; optional − / + nudges. */
 @Composable
-private fun LiveSlider(label: String, value: Int, range: IntRange, fmt: (Int) -> String, step: Boolean = false,
+internal fun LiveSlider(label: String, value: Int, range: IntRange, fmt: (Int) -> String, step: Boolean = false,
                        onDrag: (Int) -> Unit, onDone: (Int) -> Unit) {
     var v by remember(value) { mutableFloatStateOf(value.toFloat()) }
     Column {

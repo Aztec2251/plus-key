@@ -213,12 +213,14 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     private val glow by lazy { KeyGlow(this) }
 
-    fun holdLight(on: Boolean) = glow.hold(on)
+    /** Keeps a light on while it's being adjusted; null = the Plus Key's. */
+    fun holdLight(on: Boolean, spot: KeyGlow.Spot? = null) = glow.hold(on, spot)
 
-    /** Lights the edge briefly, as a real press would (Look page "Try it"). */
-    fun previewLight() {
-        plusLight(true)
-        android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ plusLight(false) }, 700)
+    /** Lights the edge briefly, as a real press would ("Flash it"); null = the Plus Key's light. */
+    fun previewLight(spot: KeyGlow.Spot? = null) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        main.post { glow.press(spot ?: KeyGlow.plusSpot()) }
+        main.postDelayed({ glow.release() }, 700)
     }
 
     private val egg by lazy { DropEgg(this) }
@@ -230,10 +232,11 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         }
     }
 
-    override fun plusLight(down: Boolean) {
+    override fun keyLight(key: com.pluskey.model.KeyConfig, down: Boolean) {
+        val spot = if (down) KeyGlow.spotFor(key) else null
         // Raw key events arrive on a binder thread; windows must be touched on the main one.
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            if (down && getSystemService(android.os.PowerManager::class.java).isInteractive) glow.press() else glow.release()
+            if (spot != null && getSystemService(android.os.PowerManager::class.java).isInteractive) glow.press(spot) else glow.release()
         }
     }
 
