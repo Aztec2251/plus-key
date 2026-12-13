@@ -216,6 +216,43 @@ object Toggles {
         }
     }
 
+    /** Slots the system has told us are in Quick Settings (set by the tile itself in onTileAdded). */
+    private fun added(ctx: Context) = ctx.getSharedPreferences("tiles", Context.MODE_PRIVATE)
+    fun markAdded(ctx: Context, slot: Int, on: Boolean) { added(ctx).edit().putBoolean("s$slot", on).apply() }
+
+    /**
+     * Android 13+: ask the system to drop a slot's tile into Quick Settings. The slot's service was usually switched on a
+     * moment ago, and if Quick Settings hasn't caught up yet it shows the prompt but quietly drops the tile. So wait until
+     * the slot is on and give Quick Settings a moment; if it says it added the tile but the tile never shows up, ask once more.
+     */
+    fun offerTile(ctx: Context, slot: Int, label: String, iconRes: Int) {
+        if (android.os.Build.VERSION.SDK_INT < 33 || slot < 0) return
+        val app = ctx.applicationContext
+        val cn = tileComponent(app, slot)
+        val sbm = app.getSystemService(android.app.StatusBarManager::class.java) ?: return
+        val icon = android.graphics.drawable.Icon.createWithResource(app, iconRes)
+        kotlinx.coroutines.MainScope().launch {
+            var waited = 0
+            while (waited < 3000 && app.packageManager.getComponentEnabledSetting(cn) != PackageManager.COMPONENT_ENABLED_STATE_ENABLED) {
+                kotlinx.coroutines.delay(100); waited += 100
+            }
+            kotlinx.coroutines.delay(900)
+            fun ask(retry: Boolean) {
+                markAdded(app, slot, false)
+                runCatching {
+                    sbm.requestAddTileService(cn, label, icon, app.mainExecutor) { result ->
+                        if (result != android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED || !retry) return@requestAddTileService
+                        launch {
+                            kotlinx.coroutines.delay(2500)
+                            if (!added(app).getBoolean("s$slot", false)) ask(false)
+                        }
+                    }
+                }
+            }
+            ask(true)
+        }
+    }
+
     fun updateSlot(ctx: Context, slot: Int) {
         if (slot >= 0) runCatching { TileService.requestListeningState(ctx, tileComponent(ctx, slot)) }
     }

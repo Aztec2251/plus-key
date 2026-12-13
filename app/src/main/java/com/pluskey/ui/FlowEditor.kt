@@ -567,15 +567,8 @@ private fun RecentRuns(id: String) {
 }
 
 /** Android 13+: offer to drop the flow's tile straight into Quick Settings. */
-private fun offerFlowTile(ctx: Context, f: Flow) {
-    if (android.os.Build.VERSION.SDK_INT < 33) return
-    runCatching {
-        ctx.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
-            com.pluskey.toggles.Toggles.tileComponent(ctx, f.tileSlot), f.name,
-            android.graphics.drawable.Icon.createWithResource(ctx, com.pluskey.R.drawable.ic_t_flow), ctx.mainExecutor,
-        ) { }
-    }
-}
+private fun offerFlowTile(ctx: Context, f: Flow) =
+    com.pluskey.toggles.Toggles.offerTile(ctx, f.tileSlot, f.name, com.pluskey.R.drawable.ic_t_flow)
 
 /** Asks the launcher to pin a shortcut that runs the flow. */
 private fun pinShortcut(ctx: Context, f: Flow) {

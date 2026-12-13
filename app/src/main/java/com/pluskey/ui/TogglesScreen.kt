@@ -325,15 +325,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
 }
 
 /** Android 13+: system prompt to drop the tile straight into Quick Settings. */
-private fun offerTile(ctx: Context, t: Toggle) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-    runCatching {
-        ctx.getSystemService(StatusBarManager::class.java).requestAddTileService(
-            Toggles.tileComponent(ctx, t.tileSlot), t.title,
-            Icon.createWithResource(ctx, Toggles.iconFor(t)), ctx.mainExecutor,
-        ) { }
-    }
-}
+private fun offerTile(ctx: Context, t: Toggle) = Toggles.offerTile(ctx, t.tileSlot, t.title, Toggles.iconFor(t))
 
 /** Grid of icons with names under the selected one. */
 @OptIn(ExperimentalLayoutApi::class)

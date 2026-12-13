@@ -25,6 +25,9 @@ abstract class ToggleTile(private val slot: Int) : TileService() {
         if (t.checkable || (t.isCycle && t.statusCmd.isNotBlank())) scope.launch { Toggles.refresh(t); render() }
     }
 
+    override fun onTileAdded() { Toggles.markAdded(this, slot, true) }
+    override fun onTileRemoved() { Toggles.markAdded(this, slot, false) }
+
     override fun onStopListening() {
         watching?.cancel()
         watching = null
