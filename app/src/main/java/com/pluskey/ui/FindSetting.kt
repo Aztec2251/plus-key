@@ -347,6 +347,7 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     var renaming by remember { mutableStateOf<Int?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var custom by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -406,7 +407,7 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
             if (f.isSeveral) TextButton({ adding = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
                 Text("+ Add a value")
             }
-            Text(if (f.isSeveral) "Tap a value to name it, drag ⠿ to reorder. Change the setting in the Settings app and come back to add more."
+            Text(if (f.isSeveral) "Tap a value to name it, drag ⠿ to reorder."
                 else "Tap a value to name it, drag ⠿ to reorder. The top two are used: the second one is on.",
                 style = MaterialTheme.typography.bodySmall, color = muted)
             Button({ if (f.isSeveral) makeCycler(ctx, f) else makeSwitch(ctx, f); close() }, Modifier.fillMaxWidth(),
@@ -425,11 +426,32 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
             dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } })
     }
     if (adding) {
-        var value by remember { mutableStateOf("") }
-        var name by remember { mutableStateOf("") }
+        // Wait for the user to change the setting in the Settings app; the results step adds the new value when they come back.
+        val start = remember { f.values.size }
+        androidx.compose.runtime.LaunchedEffect(f.values.size) { if (f.values.size > start) adding = false }
         AlertDialog(
             onDismissRequest = { adding = false },
             title = { Text("Add a value") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    androidx.compose.material3.CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Waiting for you to change it…", fontWeight = FontWeight.SemiBold)
+                }
+                Text("Set the next option in the Settings app, then come back here. The new value is added for you.",
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OpenSettings(ctx)
+                TextButton({ adding = false; custom = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                    Text("Type a custom value")
+                }
+            } },
+            confirmButton = { TextButton({ adding = false }) { Text("Cancel") } })
+    }
+    if (custom) {
+        var value by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { custom = false },
+            title = { Text("Custom value") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Only add a value if you know this setting accepts it. Your phone may ignore values it doesn't " +
                     "accept, so PlusKey can't promise a typed-in value will work. Use Test to check it.",
@@ -440,9 +462,9 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
             confirmButton = { TextButton({
                 val v = value.trim()
                 if (v !in f.values) { f.values += v; f.names += name.trim() }
-                adding = false
+                custom = false
             }, enabled = value.isNotBlank()) { Text("Add") } },
-            dismissButton = { TextButton({ adding = false }) { Text("Cancel") } })
+            dismissButton = { TextButton({ custom = false }) { Text("Cancel") } })
     }
 }
 
