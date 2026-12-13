@@ -131,6 +131,53 @@ class SettingsDiffTest {
         assertEquals("Oplus customize mode", SettingsDiff.niceName("oplus.customize-mode"))
     }
 
+    @Test fun overlaysAndDisabledApps() {
+        val ov = SettingsDiff.parseOverlays("android\n[x] com.a.nav.gestural\n[ ] com.a.nav.threebutton\n    [x] com.b.icons\nnoise line\n")
+        assertEquals(mapOf("com.a.nav.gestural" to "on", "com.a.nav.threebutton" to "off", "com.b.icons" to "on"), ov)
+        val pk = SettingsDiff.parseDisabled("package:com.x\r\npackage:com.y\nError: something\n")
+        assertEquals(mapOf("com.x" to "disabled", "com.y" to "disabled"), pk)
+        val src = SettingsDiff.parseSource("overlay", "[x] o.p\n${SettingsDiff.END}\n")!!
+        assertEquals("on", src[Key("overlay", "o.p")])
+    }
+
+    @Test fun clockValuesAreNeverTheAnswer() {
+        val now = 1_797_177_702_395L
+        assertTrue(SettingsDiff.looksLikeClock(listOf("1797177702395", "1797177720013"), now))
+        assertTrue(SettingsDiff.looksLikeClock(listOf("1797177702", null), now))
+        assertFalse(SettingsDiff.looksLikeClock(listOf("0", "1"), now))
+        assertFalse(SettingsDiff.looksLikeClock(listOf("30000", "60000"), now))
+        assertFalse(SettingsDiff.looksLikeClock(listOf("1797177702395", "abc"), now))
+        assertFalse(SettingsDiff.looksLikeClock(listOf(null), now))
+    }
+
+    @Test fun changedKeysSkipsNoiseOwnedAndClocks() {
+        val t0 = System.currentTimeMillis()
+        val a = mapOf(Key("global", "clock") to "$t0", Key("system", "hp") to "0", Key("global", "n") to "1",
+            Key("system", "peak_refresh_rate") to "165.0")
+        val b = mapOf(Key("global", "clock") to "${t0 + 5000}", Key("system", "hp") to "1", Key("global", "n") to "2",
+            Key("system", "peak_refresh_rate") to "60.0")
+        assertEquals(listOf(Key("system", "hp")), SettingsDiff.changedKeys(a, b, setOf(Key("global", "n"))))
+    }
+
+    @Test fun overlayAndPackageCommandsInAShell() {
+        for (sh in shells) {
+            val fake = "cmd() { if [ \"\$2\" = list ]; then printf '[x] com.on\\n[ ] com.off\\n[x] com.on.more\\n'; " +
+                "else for a in \"\$@\"; do printf '[%s]\\n' \"\$a\"; done; fi; }; " +
+                "pm() { if [ \"\$1\" = list ]; then printf 'package:com.dis\\n'; else for a in \"\$@\"; do printf '[%s]\\n' \"\$a\"; done; fi; }; "
+            assertEquals(sh, "on\n", run(sh, fake + SettingsDiff.getCommand("overlay", "com.on")))
+            assertEquals(sh, "off\n", run(sh, fake + SettingsDiff.getCommand("overlay", "com.off")))
+            assertEquals(sh, "off\n", run(sh, fake + SettingsDiff.getCommand("overlay", "com.o")))
+            assertEquals(sh, "[overlay]\n[enable]\n[com.o]\n", run(sh, fake + SettingsDiff.putCommand("overlay", "com.o", "on")))
+            assertEquals(sh, "[overlay]\n[disable]\n[com.o]\n", run(sh, fake + SettingsDiff.putCommand("overlay", "com.o", "off")))
+            assertEquals(sh, "disabled\n", run(sh, fake + SettingsDiff.getCommand("package", "com.dis")))
+            assertEquals(sh, "null\n", run(sh, fake + SettingsDiff.getCommand("package", "com.di")))
+            assertEquals(sh, "[disable-user]\n[--user]\n[0]\n[com.x]\n", run(sh, fake + SettingsDiff.putCommand("package", "com.x", "disabled")))
+            assertEquals(sh, "[enable]\n[com.x]\n", run(sh, fake + SettingsDiff.putCommand("package", "com.x", null)))
+            val (cyc, _) = SettingsDiff.cyclerCommands("overlay", "com.o", listOf("on", "off"))
+            assertEquals(sh, "[overlay]\n[enable]\n[com.o]\n", run(sh, fake + cyc.replace("{qvalue}", com.pluskey.shell.Sh.q("on"))))
+        }
+    }
+
     // ---- the commands really work in a shell, with nasty values ----
 
     private val shells = listOf("/usr/bin/mksh", "/bin/mksh", "/bin/sh").filter { File(it).canExecute() }

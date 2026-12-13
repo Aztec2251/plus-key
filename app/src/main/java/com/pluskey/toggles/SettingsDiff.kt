@@ -9,7 +9,7 @@ import com.pluskey.shell.Sh
 object SettingsDiff {
     val NAMESPACES = listOf("global", "system", "secure")
     /** Every place read: the settings store, system properties and device config flags. */
-    val SOURCES = NAMESPACES + listOf("prop", "config")
+    val SOURCES = NAMESPACES + listOf("prop", "config", "overlay", "package")
     /** Printed after a source's output, so a read that got cut off can be told apart from a complete one. */
     const val END = "@@pk_end"
 
@@ -29,6 +29,8 @@ object SettingsDiff {
         "secure" -> "Settings (secure)"
         "prop" -> "System property"
         "config" -> "Device config"
+        "overlay" -> "Overlay (look and feel)"
+        "package" -> "App on/off"
         else -> ns
     }
 
@@ -36,6 +38,10 @@ object SettingsDiff {
     fun sourceCommand(ns: String) = when (ns) {
         "prop" -> "getprop"
         "config" -> "device_config list"
+        // Look-and-feel switches (navigation style, icon shapes, some OEM features) turn overlays on and off.
+        "overlay" -> "cmd overlay list"
+        // Some switches turn a whole app or service on and off: list the disabled ones.
+        "package" -> "pm list packages -d"
         else -> "settings list $ns"
     } + "; echo $END"
 
@@ -44,7 +50,12 @@ object SettingsDiff {
         val end = out.lastIndexOf(END)
         if (end < 0) return null
         val body = out.substring(0, end)
-        val m = if (ns == "prop") parseProps(body) else parseList(body)
+        val m = when (ns) {
+            "prop" -> parseProps(body)
+            "overlay" -> parseOverlays(body)
+            "package" -> parseDisabled(body)
+            else -> parseList(body)
+        }
         return m.mapKeys { Key(ns, it.key) }
     }
 
@@ -59,6 +70,33 @@ object SettingsDiff {
             if (!k.startsWith("ro.")) res[k] = m.groupValues[2]
         }
         return res
+    }
+
+    private val overlayLine = Regex("""^\s*\[([ x])]\s+(\S+)\s*$""")
+
+    /** `cmd overlay list`: "[x] com.foo.overlay" is on, "[ ] …" is off (other lines, like package headers, are skipped). */
+    fun parseOverlays(out: String): Map<String, String> {
+        val res = LinkedHashMap<String, String>()
+        for (raw in out.split('\n')) {
+            val m = overlayLine.find(raw.trimEnd('\r')) ?: continue
+            res[m.groupValues[2]] = if (m.groupValues[1] == "x") "on" else "off"
+        }
+        return res
+    }
+
+    /** `pm list packages -d`: each disabled app is "disabled"; an app that's on simply isn't listed (null). */
+    fun parseDisabled(out: String): Map<String, String> = out.split('\n').map { it.trim() }
+        .filter { it.startsWith("package:") }.associate { it.removePrefix("package:").trim() to "disabled" }
+
+    /**
+     * Values that are just the time (a clock some service writes whenever something happens): every one is a
+     * number within two years of now, in milliseconds or seconds. They follow any change, so they're never the answer.
+     */
+    fun looksLikeClock(values: Collection<String?>, now: Long = System.currentTimeMillis()): Boolean {
+        val nums = values.filterNotNull().map { it.trim().toLongOrNull() ?: return false }
+        if (nums.isEmpty()) return false
+        val span = 2L * 365 * 24 * 3600 * 1000
+        return nums.all { n -> kotlin.math.abs(n - now) < span || kotlin.math.abs(n * 1000 - now) < span }
     }
 
     /** Only compare sources every snapshot managed to read, so one failed read can't look like a change. */
@@ -116,9 +154,18 @@ object SettingsDiff {
         val exact get() = match == Match.EXACT
     }
 
+    /** Keys that really changed from [a] to [b]: not ones that change by themselves, PlusKey's own, or clocks. */
+    fun changedKeys(a: Map<Key, String>, b: Map<Key, String>, noise: Set<Key>): List<Key> {
+        val ok = common(a, b)
+        return (a.keys + b.keys).filter {
+            it.ns in ok && it !in noise && !owned(it) && a[it] != b[it] && !looksLikeClock(listOf(a[it], b[it]))
+        }
+    }
+
     fun candidates(base: Map<Key, String>, changed: Map<Key, String>, back: Map<Key, String>, noise: Set<Key>): Found {
         val ok = common(base, changed, back)
         val all = (base.keys + changed.keys + back.keys).filter { it.ns in ok && !owned(it) }
+            .filterNot { looksLikeClock(listOf(base[it], changed[it], back[it])) }
         val moved = all.filter { changed[it] != base[it] }
         val quiet = moved.filter { it !in noise }
         val tiers = listOf(
@@ -142,12 +189,16 @@ object SettingsDiff {
     /** Sets a value; [value] is already shell-ready (quoted, or "$v"). */
     private fun setWith(ns: String, key: String, value: String) = when (ns) {
         "prop" -> "setprop ${Sh.q(key)} $value"
+        "overlay" -> "case $value in on) cmd overlay enable ${Sh.q(key)};; *) cmd overlay disable ${Sh.q(key)};; esac"
+        "package" -> "case $value in disabled) pm disable-user --user 0 ${Sh.q(key)};; *) pm enable ${Sh.q(key)};; esac"
         "config" -> split(key).let { (n, f) -> "device_config put ${Sh.q(n)} ${Sh.q(f)} $value" }
         else -> "settings put $ns ${Sh.q(key)} $value"
     }
 
     private fun deleteCommand(ns: String, key: String) = when (ns) {
         "prop" -> "setprop ${Sh.q(key)} ''"
+        "overlay" -> "cmd overlay disable ${Sh.q(key)}"
+        "package" -> "pm enable ${Sh.q(key)}"
         "config" -> split(key).let { (n, f) -> "device_config delete ${Sh.q(n)} ${Sh.q(f)}" }
         else -> "settings delete $ns ${Sh.q(key)}"
     }
@@ -157,6 +208,8 @@ object SettingsDiff {
 
     fun getCommand(ns: String, key: String) = when (ns) {
         "prop" -> "getprop ${Sh.q(key)}"
+        "overlay" -> "cmd overlay list | sed 's/^ *//' | grep -qxF -- ${Sh.q("[x] $key")} && echo on || echo off"
+        "package" -> "pm list packages -d | grep -qxF -- ${Sh.q("package:$key")} && echo disabled || echo null"
         "config" -> split(key).let { (n, f) -> "device_config get ${Sh.q(n)} ${Sh.q(f)}" }
         else -> "settings get $ns ${Sh.q(key)}"
     }

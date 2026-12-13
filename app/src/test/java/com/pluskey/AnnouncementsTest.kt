@@ -51,9 +51,14 @@ class AnnouncementsTest {
         assertFalse(Announcements.shouldShow(a, 4, day.plusDays(1)))
     }
 
-    @Test fun repoTemplateShowsNothing() {
+    /** The live announcement.md must be one the app can read: empty / 0, or a number and a title. */
+    @Test fun repoAnnouncementIsValid() {
         val f = listOf(File("announcement.md"), File("../announcement.md")).first { it.exists() }
-        assertNull(Announcements.parse(f.readText()))
+        val text = f.readText()
+        val first = text.lines().firstOrNull { it.isNotBlank() }?.trim()
+        val a = Announcements.parse(text)
+        if (first == null || first == "0") assertNull(a)
+        else { assertTrue("line 1 must be a number", first.toIntOrNull() != null); assertTrue(a != null && a.title.isNotBlank()) }
     }
 }
 

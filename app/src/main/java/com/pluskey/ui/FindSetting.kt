@@ -76,6 +76,8 @@ internal object Finder {
     var interrupted = false
     var optionReturns by mutableIntStateOf(0)
     val found = mutableStateListOf<Found>()
+    /** The one picked from the list (results show it). */
+    var selected by mutableIntStateOf(0)
     var progress by mutableFloatStateOf(0f)
 
     var noise: Set<Key> = emptySet()
@@ -88,7 +90,7 @@ internal object Finder {
 
     fun reset() {
         step = Step.INTRO; busy = false; noiseDone = 0; message = null; match = SettingsDiff.Match.NONE; optionReturns = 0
-        found.clear(); noise = emptySet(); base = emptyMap(); changed = emptyMap(); left = false; interrupted = false; report = ""
+        found.clear(); selected = 0; noise = emptySet(); base = emptyMap(); changed = emptyMap(); left = false; interrupted = false; report = ""
     }
 
     /** Reads every source, one command each (a big combined read can hit the shell's time limit and get cut off). */
@@ -140,34 +142,45 @@ internal object Finder {
         if (busy || !waiting) return
         busy = true; message = null
         com.pluskey.flow.FlowEngine.scope.launch {
-            val s = snapshot()
-            busy = false
-            if (s == null) { message = "Couldn't read the settings: Shizuku needs to be connected."; return@launch }
-            when (step) {
-                Step.CHANGE -> {
-                    val ok = SettingsDiff.common(base, s)
-                    val moved = (s.keys + base.keys).count { it.ns in ok && !SettingsDiff.owned(it) && s[it] != base[it] }
-                    if (moved == 0) message = "Nothing changed yet. Change the setting, then come back."
-                    else { changed = s; step = Step.BACK; report += " $moved changed when you changed it." }
+            // Many Settings apps save a change a moment after you leave them, so look a few times before giving up.
+            delay(600)
+            val tries = 4
+            for (attempt in 1..tries) {
+                if (attempt > 1) delay(1200)
+                val last = attempt == tries
+                val s = snapshot()
+                if (s == null) { busy = false; message = "Couldn't read the settings: Shizuku needs to be connected."; return@launch }
+                when (step) {
+                    Step.CHANGE -> {
+                        // On the last look, a key that also changes by itself counts too (the setting might be one of those).
+                        val moved = SettingsDiff.changedKeys(base, s, noise)
+                            .ifEmpty { if (last) SettingsDiff.changedKeys(base, s, emptySet()) else emptyList() }
+                        if (moved.isEmpty() && !last) continue
+                        if (moved.isEmpty()) message = "Nothing changed yet. Change the setting, then come back."
+                        else { changed = s; step = Step.BACK; report += " ${moved.size} changed when you changed it." }
+                    }
+                    Step.BACK -> {
+                        val r = SettingsDiff.candidates(base, changed, s, noise)
+                        // Not back where it started yet: give the Settings app a moment more.
+                        if (r.match != SettingsDiff.Match.EXACT && r.match != SettingsDiff.Match.EXACT_NOISY && !last) continue
+                        match = r.match
+                        report += " ${SettingsDiff.changedKeys(changed, s, noise).size} changed when you changed it back."
+                        found.clear(); selected = 0
+                        // Settings first: they're the likeliest, and a long list of one-way changes is mostly counters.
+                        r.list.sortedBy { SettingsDiff.SOURCES.indexOf(it.key.ns) }.take(12)
+                            .forEach { c -> found += Found(c.key).apply { add(c.before); add(c.after); add(s[c.key]) } }
+                        step = if (found.isEmpty()) Step.RESULTS else Step.OPTIONS
+                    }
+                    Step.OPTIONS -> {
+                        if (found.none { s[it.key] !in it.values } && !last) continue
+                        found.forEach { it.add(s[it.key]) }
+                        optionReturns++
+                    }
+                    else -> {}
                 }
-                Step.BACK -> {
-                    val r = SettingsDiff.candidates(base, changed, s, noise)
-                    match = r.match
-                    val ok = SettingsDiff.common(base, s)
-                    val back = (s.keys + base.keys).count { it.ns in ok && !SettingsDiff.owned(it) && s[it] != changed[it] }
-                    report += " $back changed when you changed it back."
-                    found.clear()
-                    // Settings first: they're the likeliest, and a long list of one-way changes is mostly counters.
-                    r.list.sortedBy { SettingsDiff.SOURCES.indexOf(it.key.ns) }.take(12)
-                        .forEach { c -> found += Found(c.key).apply { add(c.before); add(c.after); add(s[c.key]) } }
-                    step = if (found.isEmpty()) Step.RESULTS else Step.OPTIONS
-                }
-                Step.OPTIONS -> {
-                    found.forEach { it.add(s[it.key]) }
-                    optionReturns++
-                }
-                else -> {}
+                break
             }
+            busy = false
         }
     }
 }
@@ -229,10 +242,8 @@ private fun FindSettingWizard() {
                         Text("If it has more than two choices (like 80%, 85%, 90%), set each one in the Settings app and come back after each. " +
                             "Otherwise tap Done.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OpenSettings(ctx)
-                        Finder.found.take(3).forEach { f ->
-                            Text("${f.key}: ${f.values.joinToString(", ") { SettingsDiff.shown(it) }}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                        }
+                        if (Finder.found.size > 1) Text("Which one did you change? Tap it:", style = MaterialTheme.typography.bodySmall)
+                        CandidatePills()
                         if (Finder.optionReturns > 0) Text("Options recorded: ${Finder.optionReturns}", style = MaterialTheme.typography.bodySmall)
                     }
                     Finder.Step.RESULTS -> Results(ctx, ::close)
@@ -276,13 +287,13 @@ private fun Results(ctx: Context, close: () -> Unit) {
     if (Finder.found.isEmpty()) {
         Text("No setting followed your changes.", fontWeight = FontWeight.SemiBold)
         Text("Some features don't keep their state anywhere PlusKey can read and change (the settings store, system " +
-            "properties and device config), so they can't be found this way. Try again, making the change in the Settings app " +
+            "properties, device config, overlays and app on/off states), so they can't be found this way. Try again, making the change in the Settings app " +
             "itself, or use a toggle with your own command.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Report()
         return
     }
-    Text(if (Finder.found.size == 1) "Found it." else "These ${Finder.found.size} settings followed your changes. Test one to see which does the job.",
+    Text(if (Finder.found.size == 1) "Found it." else "These ${Finder.found.size} settings followed your changes. Pick one and test it.",
         fontWeight = FontWeight.SemiBold)
     when (Finder.match) {
         SettingsDiff.Match.EXACT_NOISY -> "These also changed by themselves while PlusKey was getting ready, so test before you keep one."
@@ -294,7 +305,8 @@ private fun Results(ctx: Context, close: () -> Unit) {
         "name the original one \"On\" to swap them.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-    Finder.found.forEach { f ->
+    if (Finder.found.size > 1) CandidatePills()
+    Finder.found.getOrNull(Finder.selected)?.let { f ->
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(SettingsDiff.label(f.key.ns), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
@@ -339,6 +351,38 @@ private fun Results(ctx: Context, close: () -> Unit) {
                 scope.launch { Toggles.exec(SettingsDiff.putCommand(f.key.ns, f.key.key, f.values.firstOrNull())) }
             }) { Text("No, undo it") } },
         )
+    }
+}
+
+/** The settings that followed the user, as pills: tap one to pick it. */
+@Composable
+private fun CandidatePills() {
+    val primary = MaterialTheme.colorScheme.primary
+    Finder.found.forEachIndexed { i, f ->
+        val sel = i == Finder.selected
+        androidx.compose.material3.Surface(
+            onClick = { Finder.selected = i },
+            modifier = Modifier.fillMaxWidth(),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+            color = if (sel) primary.copy(alpha = 0.14f) else androidx.compose.ui.graphics.Color.Transparent,
+            border = androidx.compose.foundation.BorderStroke(if (sel) 2.dp else 1.dp,
+                if (sel) primary else MaterialTheme.colorScheme.outline),
+        ) {
+            Row(Modifier.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(SettingsDiff.label(f.key.ns) + when (f.works) { true -> "  ✓ works"; false -> "  ✕ didn't work"; null -> "" },
+                        style = MaterialTheme.typography.labelSmall, color = primary)
+                    Text(f.key.key, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                        fontWeight = if (sel) FontWeight.SemiBold else null, maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text(f.values.joinToString("  →  ") { SettingsDiff.shown(it) }, style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                }
+                if (sel) androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.pluskey.R.drawable.ic_check), null,
+                    Modifier.padding(start = 8.dp), tint = primary)
+            }
+        }
     }
 }
 
