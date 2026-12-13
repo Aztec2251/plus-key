@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
@@ -100,11 +102,31 @@ fun FlowsScreen() {
 
         Box {
             Button({ addMenu = true }, Modifier.fillMaxWidth()) { Text("New flow") }
-            DropdownMenu(addMenu, { addMenu = false }) {
-                DropdownMenuItem({ Text("Blank flow") }, { addMenu = false; editing = Flow(name = "New flow") })
-                HorizontalDivider()
-                FlowTemplates.all.forEach { (name, make) ->
-                    DropdownMenuItem({ Text(name) }, { addMenu = false; editing = make() })
+            if (addMenu) androidx.compose.ui.window.Dialog({ addMenu = false }) {
+                androidx.compose.material3.Surface(
+                    Modifier.fillMaxWidth().heightIn(max = 600.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 12.dp)) {
+                        Text("New flow", Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.titleLarge)
+                        @Composable
+                        fun item(icon: Int, label: String, onClick: () -> Unit) = DropdownMenuItem(
+                            { Text(label) }, onClick,
+                            leadingIcon = {
+                                androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(icon), null,
+                                    Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            },
+                        )
+                        item(com.pluskey.R.drawable.ic_plus, "Blank flow") { addMenu = false; editing = Flow(name = "New flow") }
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        Text("Ready-made", Modifier.padding(start = 20.dp, top = 6.dp, bottom = 2.dp),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        FlowTemplates.all.forEach { (name, make) ->
+                            item(com.pluskey.R.drawable.ic_t_flow, name) { addMenu = false; editing = make() }
+                        }
+                    }
                 }
             }
         }

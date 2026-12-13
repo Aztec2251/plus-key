@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -87,14 +88,31 @@ fun TogglesScreen(tick: Int) {
 
         Box {
             Button({ addMenu = true }, Modifier.fillMaxWidth()) { Text("New toggle") }
-            DropdownMenu(addMenu, { addMenu = false }) {
-                DropdownMenuItem({ Text("Blank: my own command") }, {
-                    addMenu = false
-                    editing = Toggle(title = "", onCmd = "")
-                })
-                HorizontalDivider()
-                Toggles.presets.forEach { p ->
-                    DropdownMenuItem({ Text(p.title) }, { addMenu = false; editing = p.copy(id = java.util.UUID.randomUUID().toString()) })
+            if (addMenu) androidx.compose.ui.window.Dialog({ addMenu = false }) {
+                androidx.compose.material3.Surface(
+                    Modifier.fillMaxWidth().heightIn(max = 600.dp),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                ) {
+                    Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp)) {
+                        Text("New toggle", Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+                            style = MaterialTheme.typography.titleLarge)
+                        @Composable
+                        fun item(icon: Int, label: String, onClick: () -> Unit) = DropdownMenuItem(
+                            { Text(label) }, onClick,
+                            leadingIcon = { M3Icon(painterResource(icon), null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                        )
+                        item(com.pluskey.R.drawable.ic_terminal, "Blank: my own command") {
+                            addMenu = false
+                            editing = Toggle(title = "", onCmd = "")
+                        }
+                        HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                        Text("Ready-made", Modifier.padding(start = 20.dp, top = 6.dp, bottom = 2.dp),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                        Toggles.presets.forEach { p ->
+                            item(p.icon.res, p.title) { addMenu = false; editing = p.copy(id = java.util.UUID.randomUUID().toString()) }
+                        }
+                    }
                 }
             }
         }
