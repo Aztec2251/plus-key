@@ -36,6 +36,8 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease testReleaseUnitTest --no-daemon
           cp app/build/outputs/apk/release/app-release.apk PlusKey.apk
+          # The same APK under a second name for the in-app updater, so GitHub counts updates apart from new downloads.
+          cp PlusKey.apk PlusKey-update.apk
       - name: Check it's signed with the release key
         run: |
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -47,13 +49,14 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           if [ "${GITHUB_REF_TYPE}" != "tag" ]; then TAG="v$(grep '^pkVersionName=' gradle.properties | cut -d= -f2)"; fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" PlusKey.apk --clobber
+            gh release upload "$TAG" PlusKey-update.apk PlusKey.apk --clobber
           else
             # The short summary in release-notes/<version>.md is what the app's update pop-up shows.
             NOTES="release-notes/${TAG#v}.md"
-            if [ -f "$NOTES" ]; then
-              gh release create "$TAG" PlusKey.apk --title "PlusKey ${TAG#v}" --notes-file "$NOTES" --target "$GITHUB_SHA"
-            else
-              gh release create "$TAG" PlusKey.apk --title "PlusKey ${TAG#v}" --generate-notes --target "$GITHUB_SHA"
-            fi
+            if [ -f "$NOTES" ]; then N=(--notes-file "$NOTES"); else N=(--generate-notes); fi
+            # Made as a draft first so apps never see it half uploaded. The update copy goes up first:
+            # PlusKey 2.96 takes the first APK it finds.
+            gh release create "$TAG" PlusKey-update.apk --draft --title "PlusKey ${TAG#v}" "${N[@]}" --target "$GITHUB_SHA"
+            gh release upload "$TAG" PlusKey.apk
+            gh release edit "$TAG" --draft=false --latest
           fi

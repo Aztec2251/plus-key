@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>PlusKey — download stats</title>
+<style>
+  :root { --bg:#0b0b10; --panel:#15151c; --line:#26262f; --text:#f2f2f5; --muted:#a0a0ad; --accent:#ff5a3c; --blue:#5aa9ff; }
+  * { box-sizing: border-box; margin: 0; }
+  body { background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 28px 18px 60px; }
+  .wrap { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 28px; letter-spacing: -.02em; } .muted { color: var(--muted); font-size: 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 24px 0; }
+  .tile { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; }
+  .tile b { display: block; font-size: 32px; font-variant-numeric: tabular-nums; }
+  .tile.new b { color: var(--accent); } .tile.upd b { color: var(--blue); }
+  .tile span { color: var(--muted); font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  th, td { padding: 12px 14px; text-align: right; font-variant-numeric: tabular-nums; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; } th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  .bar { display: flex; height: 6px; border-radius: 9px; overflow: hidden; background: #26262f; margin-top: 6px; min-width: 80px; }
+  .bar i { background: var(--accent); } .bar u { background: var(--blue); }
+  .note { margin-top: 20px; color: var(--muted); font-size: 13px; }
+  a { color: var(--blue); }
+  @media (max-width: 520px) { .tiles { grid-template-columns: 1fr 1fr; } .tile.all { grid-column: span 2; } }
+</style>
+</head>
+<body><div class="wrap">
+  <h1>Download stats</h1>
+  <p class="muted" id="when">Loading from GitHub…</p>
+  <div class="tiles">
+    <div class="tile new"><b id="new">–</b><span>New downloads<br>(website / README button)</span></div>
+    <div class="tile upd"><b id="upd">–</b><span>In-app updates</span></div>
+    <div class="tile all"><b id="all">–</b><span>All downloads</span></div>
+  </div>
+  <table><thead><tr><th>Version</th><th>New</th><th>Updates</th><th>Total</th></tr></thead><tbody id="rows"></tbody></table>
+  <p class="note">Counts are downloads, not people: someone downloading twice counts twice, and so do test downloads.
+    "Updates" only counts updates through the app's pop-up; someone who updates by downloading from the website counts as new.
+    Versions before 2.97 had one file, so all their downloads show as new.</p>
+  <p class="note"><a href="./">← PlusKey</a> · <a href="https://github.com/Aztec2251/plus-key/releases">Releases</a></p>
+</div>
+<script>
+const fmt = n => n.toLocaleString();
+fetch("https://api.github.com/repos/Aztec2251/plus-key/releases?per_page=100")
+  .then(r => { if (!r.ok) throw new Error("GitHub said " + r.status); return r.json(); })
+  .then(rels => {
+    let N = 0, U = 0;
+    const rows = rels.filter(r => !r.draft).map(r => {
+      let n = 0, u = 0;
+      for (const a of r.assets) {
+        if (!a.name.endsWith(".apk")) continue;
+        if (a.name === "PlusKey-update.apk") u += a.download_count; else n += a.download_count;
+      }
+      N += n; U += u;
+      const t = n + u || 1;
+      return `<tr><td>${r.tag_name.replace(/^v/, "")}<div class="bar"><i style="width:${n / t * 100}%"></i><u style="width:${u / t * 100}%"></u></div></td>
+        <td>${fmt(n)}</td><td>${fmt(u)}</td><td>${fmt(n + u)}</td></tr>`;
+    });
+    document.getElementById("rows").innerHTML = rows.join("") || `<tr><td colspan="4">No releases yet</td></tr>`;
+    document.getElementById("new").textContent = fmt(N);
+    document.getElementById("upd").textContent = fmt(U);
+    document.getElementById("all").textContent = fmt(N + U);
+    document.getElementById("when").textContent = "Live from GitHub · " + new Date().toLocaleString();
+  })
+  .catch(e => { document.getElementById("when").textContent = "Couldn't load the numbers (" + e.message + "). Try again in a minute."; });
+</script>
+</body>
+</html>

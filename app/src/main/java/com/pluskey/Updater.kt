@@ -121,8 +121,10 @@ object Updater {
             if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")
             val j = Json.parseToJsonElement(c.inputStream.bufferedReader().readText()).jsonObject
             val tag = j["tag_name"]?.jsonPrimitive?.content ?: return null
-            val asset = j["assets"]?.jsonArray?.map { it.jsonObject }
-                ?.firstOrNull { (it["name"]?.jsonPrimitive?.content ?: "").endsWith(".apk", ignoreCase = true) } ?: return null
+            // Updates download their own copy (PlusKey-update.apk), so GitHub counts updates apart from new downloads.
+            val apks = j["assets"]?.jsonArray?.map { it.jsonObject }
+                ?.filter { (it.str("name") ?: "").endsWith(".apk", ignoreCase = true) }.orEmpty()
+            val asset = apks.firstOrNull { it.str("name") == "PlusKey-update.apk" } ?: apks.firstOrNull() ?: return null
             return State.Available(
                 version = tag.trimStart('v', 'V'),
                 notes = (j["body"]?.jsonPrimitive?.content ?: "").replace("\r", "").trim().take(3000),
