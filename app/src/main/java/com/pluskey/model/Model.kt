@@ -446,10 +446,10 @@ data class Look(
     val lightInMs: Int = 140,
     val lightOutMs: Int = 420,
     /** Three soft lights behind the glass (top left, right, bottom left). */
-    val glow: List<Long> = listOf(0xFFFF4A2E, 0xFF5B4BFF, 0xFF26C6B0),
+    val glow: List<Long> = listOf(0xFFBF5AF2, 0xFFFF2D55, 0xFF5E5CE6), // "Grape"
     /** How bright the lights are, 0..100. */
     val glowStrength: Int = 35,
-    val base: Long = 0xFF09090D,
+    val base: Long = 0xFF0B070F,
     /** How dark (solid) the panels are behind their text, 0..100. Higher = easier to read. */
     val panel: Int = 55,
     /** Background picture copied into the app, "" = none. */
