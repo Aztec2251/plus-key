@@ -77,6 +77,7 @@ import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.res.painterResource
 import com.pluskey.R
+import androidx.compose.material3.HorizontalDivider
 import com.pluskey.model.Action
 import com.pluskey.model.ActionType
 import com.pluskey.model.Binding
@@ -233,7 +234,7 @@ private fun Screen(tick: Int) {
             enter = fadeIn() + scaleIn(initialScale = 0.85f, transformOrigin = TransformOrigin(1f, 0f)),
             exit = fadeOut() + scaleOut(targetScale = 0.85f, transformOrigin = TransformOrigin(1f, 0f)),
         ) {
-            MoreMenu(page) { go(it) }
+            MoreMenu(page, onFeedback = { menu = false; Nav.go(Page.SETTINGS, "card:Feedback") }) { go(it) }
         }
 
         if (page == Page.APPS && !menu && !searching) AppReviewBar(
@@ -282,34 +283,35 @@ private fun NavPill(p: Page, selected: Boolean, modifier: Modifier, onClick: () 
 }
 
 @Composable
-private fun MoreMenu(current: Page, onPick: (Page) -> Unit) {
+private fun MoreMenu(current: Page, onFeedback: () -> Unit, onPick: (Page) -> Unit) {
     Surface(
         Modifier.glass(RoundedCornerShape(28.dp), Color(0xF5121218)),
         shape = RoundedCornerShape(28.dp),
         color = Color.Transparent,
     ) {
         Column(Modifier.padding(vertical = 10.dp).width(IntrinsicSize.Max)) {
-            Page.entries.filter { !it.main && it.available }.forEach { p ->
-                val here = p == current
-                Row(
-                    Modifier.fillMaxWidth().clickable { onPick(p) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            @Composable
+            fun item(icon: Int, label: String, about: String, here: Boolean, onClick: () -> Unit) = Row(
+                Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier.size(48.dp).background(
+                        MaterialTheme.colorScheme.primary.copy(alpha = if (here) 0.35f else 0.16f), RoundedCornerShape(14.dp),
+                    ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Box(
-                        Modifier.size(48.dp).background(
-                            MaterialTheme.colorScheme.primary.copy(alpha = if (here) 0.35f else 0.16f), RoundedCornerShape(14.dp),
-                        ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(painterResource(p.icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
-                    }
-                    Spacer(Modifier.width(14.dp))
-                    Column {
-                        Text(p.label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                        Text(p.about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    Icon(painterResource(icon), null, Modifier.size(24.dp), tint = MaterialTheme.colorScheme.primary)
+                }
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(about, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+            Page.entries.filter { !it.main && it.available }.forEach { p -> item(p.icon, p.label, p.about, p == current) { onPick(p) } }
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.White.copy(alpha = 0.1f))
+            item(R.drawable.ic_t_message, "Feedback", "Report a problem or suggest an idea", false, onFeedback)
         }
     }
 }

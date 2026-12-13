@@ -176,11 +176,11 @@ internal object Finder {
 @Composable
 fun FindSettingButton() {
     if (!com.pluskey.Features.findSetting) return
-    Text("⚠ Experimental: it may miss the setting or pick the wrong one. Test a toggle before you rely on it.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     OutlinedButton({ Finder.reset(); Finder.open = true }, Modifier.fillMaxWidth().anchor("card:Find a setting")) {
         Text("Create from a phone setting")
     }
+    Text("⚠ Experimental: it may miss the setting or pick the wrong one. Test a toggle before you rely on it.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     if (Finder.open) FindSettingWizard()
 }
 
