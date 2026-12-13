@@ -74,3 +74,15 @@ class A11ySwitchTest {
         assertEquals("", f(null, me, false))
     }
 }
+
+class ReadOnlyTest {
+    @Test fun reservedPropertiesAreReadOnly() {
+        val k = com.pluskey.toggles.SettingsDiff::readOnly
+        fun key(ns: String, n: String) = com.pluskey.toggles.SettingsDiff.Key(ns, n)
+        assertTrue(k(key("prop", "sys.oplus.high.performance")))
+        assertTrue(k(key("prop", "init.svc.foo")))
+        assertFalse(k(key("prop", "persist.sys.foo")))
+        assertFalse(k(key("prop", "debug.hwui.renderer")))
+        assertFalse(k(key("system", "sys.anything")))
+    }
+}

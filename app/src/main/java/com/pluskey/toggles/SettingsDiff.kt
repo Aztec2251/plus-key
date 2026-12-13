@@ -162,9 +162,19 @@ object SettingsDiff {
         }
     }
 
+    /**
+     * Properties Android keeps for itself: the system and the phone maker set these to report what's going on, and a
+     * shell isn't allowed to change them, so a toggle made from one would do nothing. Judged by name only: PlusKey
+     * never writes anything to find out.
+     */
+    private val reservedProps = listOf("ro.", "sys.", "init.", "vendor.", "dev.", "ctl.", "service.", "bootreceiver.",
+        "net.", "gsm.", "wifi.", "hwservicemanager.", "selinux.", "apexd.", "odsign.", "oplus.", "boot.")
+
+    fun readOnly(k: Key): Boolean = k.ns == "prop" && reservedProps.any { k.key.startsWith(it) }
+
     fun candidates(base: Map<Key, String>, changed: Map<Key, String>, back: Map<Key, String>, noise: Set<Key>): Found {
         val ok = common(base, changed, back)
-        val all = (base.keys + changed.keys + back.keys).filter { it.ns in ok && !owned(it) }
+        val all = (base.keys + changed.keys + back.keys).filter { it.ns in ok && !owned(it) && !readOnly(it) }
             .filterNot { looksLikeClock(listOf(base[it], changed[it], back[it])) }
         val moved = all.filter { changed[it] != base[it] }
         val quiet = moved.filter { it !in noise }

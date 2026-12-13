@@ -167,6 +167,7 @@ internal object Finder {
                         report += " ${SettingsDiff.changedKeys(changed, s, noise).size} changed when you changed it back."
                         found.clear(); selected = 0
                         // Settings first: they're the likeliest, and a long list of one-way changes is mostly counters.
+                        // (Read-only system properties were already left out by candidates().)
                         r.list.sortedBy { SettingsDiff.SOURCES.indexOf(it.key.ns) }.take(12)
                             .forEach { c -> found += Found(c.key).apply { add(c.before); add(c.after); add(s[c.key]) } }
                         step = if (found.isEmpty()) Step.RESULTS else Step.OPTIONS
