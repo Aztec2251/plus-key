@@ -165,16 +165,29 @@ object StatusBarIcons {
     }
 
     /** Asks SystemUI which icon slots this phone has. */
-    suspend fun phoneSlots(): List<String> {
-        val r = Toggles.exec("dumpsys activity service com.android.systemui/.SystemUIService StatusBarIconController 2>/dev/null; " +
-            "dumpsys statusbar 2>/dev/null")
-        if (!r.ok) return emptyList()
+    /**
+     * This phone's status bar icon names, from SystemUI's dump. The dump is filtered in the shell: a whole SystemUI dump is
+     * megabytes, too big to hand back to the app, which is why this used to fail. Null = Shizuku isn't connected.
+     */
+    suspend fun phoneSlots(): List<String>? {
+        val ui = "dumpsys activity service com.android.systemui/.SystemUIService"
+        val r = Toggles.exec("for a in StatusBarIconList StatusBarIconControllerImpl StatusBarIconController ''; do " +
+            "o=\$($ui \$a 2>/dev/null | grep -i -A160 'icon slots' | head -400); " +
+            "[ -n \"\$o\" ] && { echo \"\$o\"; break; }; done; " +
+            "dumpsys statusbar 2>/dev/null | grep -E '^ +[A-Za-z0-9_.-]+ -> ' | head -200; true")
+        if (!r.ok && r.output.contains("Shizuku", true)) return null
+        return parseSlots(r.output)
+    }
+
+    /** Slot names from "icon slots" lists ("  3: (wifi) …") and the status bar service's "  wifi -> StatusBarIcon(…)" lines. */
+    internal fun parseSlots(out: String): List<String> {
         val found = linkedSetOf<String>()
         var inSlots = false
-        r.output.lines().forEach { line ->
+        out.lines().forEach { line ->
             if (line.contains("icon slots", ignoreCase = true)) { inSlots = true; return@forEach }
+            Regex("""^\s+([A-Za-z0-9_.\-]+) -> """).find(line)?.let { found += it.groupValues[1]; return@forEach }
             if (inSlots) {
-                val m = Regex("""^\s*\d+\s*:\s*\(?([A-Za-z0-9_.\-]+)""").find(line)
+                val m = Regex("""^\s*\[?\d+\]?\s*:\s*\(?([A-Za-z0-9_.\-]+)""").find(line)
                 if (m != null) found += m.groupValues[1] else if (line.isNotBlank() && !line.startsWith(" ")) inSlots = false
             }
         }

@@ -109,8 +109,9 @@ fun StatusIconsScreen() {
             scope.launch {
                 val found = StatusBarIcons.phoneSlots()
                 reading = false
+                if (found == null) { msg = "Couldn't read them: Shizuku isn't connected."; return@launch }
                 val new = found.filter { f -> StatusBarIcons.SLOTS.none { it.first == f } && f !in c.extraSlots }
-                if (found.isEmpty()) msg = "Couldn't read them (needs Shizuku)."
+                if (found.isEmpty()) msg = "This phone didn't list its icon names. You can still add a name by hand below."
                 else {
                     msg = "Found ${found.size}: ${found.joinToString()}." + if (new.isEmpty()) "" else " Added ${new.size} new to the pickers."
                     saveIcons { it.copy(extraSlots = it.extraSlots + new) }
