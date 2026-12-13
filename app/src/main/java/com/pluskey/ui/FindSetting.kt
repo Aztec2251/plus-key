@@ -69,7 +69,11 @@ private object Finder {
     var busy by mutableStateOf(false)
     var noiseDone by mutableIntStateOf(0)
     var message by mutableStateOf<String?>(null)
-    var exact by mutableStateOf(true)
+    var match by mutableStateOf(SettingsDiff.Match.NONE)
+    /** What PlusKey saw, shown with the results so a miss can be understood. */
+    var report by mutableStateOf("")
+    /** PlusKey was left while it was learning what changes by itself: that check has to start over. */
+    var interrupted = false
     var optionReturns by mutableIntStateOf(0)
     val found = mutableStateListOf<Found>()
     var progress by mutableFloatStateOf(0f)
@@ -83,30 +87,49 @@ private object Finder {
     val waiting get() = step == Step.CHANGE || step == Step.BACK || step == Step.OPTIONS
 
     fun reset() {
-        step = Step.INTRO; busy = false; noiseDone = 0; message = null; exact = true; optionReturns = 0
-        found.clear(); noise = emptySet(); base = emptyMap(); changed = emptyMap(); left = false
+        step = Step.INTRO; busy = false; noiseDone = 0; message = null; match = SettingsDiff.Match.NONE; optionReturns = 0
+        found.clear(); noise = emptySet(); base = emptyMap(); changed = emptyMap(); left = false; interrupted = false; report = ""
     }
 
+    /** Reads every source, one command each (a big combined read can hit the shell's time limit and get cut off). */
     private suspend fun snapshot(): Map<Key, String>? {
         if (!ShizukuBridge.awaitReady()) return null
-        val out = ShizukuBridge.exec(SettingsDiff.snapshotCommand()) ?: return null
-        return SettingsDiff.parseSnapshot(out).takeIf { it.isNotEmpty() }
+        val all = HashMap<Key, String>()
+        for (ns in SettingsDiff.SOURCES) {
+            // A read that didn't finish is tried once more, then left out rather than compared half-read.
+            val part = (1..2).firstNotNullOfOrNull {
+                ShizukuBridge.exec(SettingsDiff.sourceCommand(ns))?.let { SettingsDiff.parseSource(ns, it) }
+            }
+            if (part != null) all.putAll(part)
+        }
+        return all.takeIf { it.isNotEmpty() }
     }
+
+    private fun places(s: Map<Key, String>) = s.keys.map { it.ns }.toSet().size
 
     fun startNoise() {
         if (busy) return
         busy = true; message = null; step = Step.NOISE; noiseDone = 0
         com.pluskey.flow.FlowEngine.scope.launch {
             val snaps = ArrayList<Map<Key, String>>()
-            repeat(3) { i ->
-                if (i > 0) delay(3000)
-                val s = snapshot()
-                if (s == null) { message = "Couldn't read the settings: Shizuku needs to be connected."; step = Step.INTRO; busy = false; return@launch }
-                snaps += s
-                noiseDone = i + 1
+            var tries = 0
+            while (true) {
+                interrupted = false
+                snaps.clear(); noiseDone = 0
+                repeat(2) { i ->
+                    if (i > 0) delay(2500)
+                    val s = snapshot()
+                    if (s == null) { message = "Couldn't read the settings: Shizuku needs to be connected."; step = Step.INTRO; busy = false; return@launch }
+                    snaps += s
+                    noiseDone = i + 1
+                }
+                // A change made now would be taken for noise and ignored later, so start over.
+                if (!interrupted || ++tries >= 3) break
+                message = "You left PlusKey before it was ready, so it's checking again. Wait for step 3 before changing anything."
             }
             noise = SettingsDiff.noise(snaps)
             base = snaps.last()
+            report = "Read ${base.size} values from ${places(base)} places; ${noise.size} change by themselves."
             busy = false
             step = Step.CHANGE
         }
@@ -122,15 +145,21 @@ private object Finder {
             if (s == null) { message = "Couldn't read the settings: Shizuku needs to be connected."; return@launch }
             when (step) {
                 Step.CHANGE -> {
-                    val moved = (s.keys + base.keys).count { it !in noise && s[it] != base[it] }
+                    val ok = SettingsDiff.common(base, s)
+                    val moved = (s.keys + base.keys).count { it.ns in ok && s[it] != base[it] }
                     if (moved == 0) message = "Nothing changed yet. Change the setting, then come back."
-                    else { changed = s; step = Step.BACK }
+                    else { changed = s; step = Step.BACK; report += " $moved changed when you changed it." }
                 }
                 Step.BACK -> {
                     val r = SettingsDiff.candidates(base, changed, s, noise)
-                    exact = r.exact
+                    match = r.match
+                    val ok = SettingsDiff.common(base, s)
+                    val back = (s.keys + base.keys).count { it.ns in ok && s[it] != changed[it] }
+                    report += " $back changed when you changed it back."
                     found.clear()
-                    r.list.forEach { c -> found += Found(c.key).apply { add(c.before); add(c.after); add(s[c.key]) } }
+                    // Settings first: they're the likeliest, and a long list of one-way changes is mostly counters.
+                    r.list.sortedBy { SettingsDiff.SOURCES.indexOf(it.key.ns) }.take(12)
+                        .forEach { c -> found += Found(c.key).apply { add(c.before); add(c.after); add(s[c.key]) } }
                     step = if (found.isEmpty()) Step.RESULTS else Step.OPTIONS
                 }
                 Step.OPTIONS -> {
@@ -162,6 +191,7 @@ private fun FindSettingWizard() {
     DisposableEffect(owner) {
         val obs = LifecycleEventObserver { _, e ->
             if (e == Lifecycle.Event.ON_PAUSE && Finder.waiting) Finder.left = true
+            if (e == Lifecycle.Event.ON_PAUSE && Finder.step == Finder.Step.NOISE) Finder.interrupted = true
             if (e == Lifecycle.Event.ON_RESUME && Finder.left) { Finder.left = false; Finder.capture() }
         }
         owner.lifecycle.addObserver(obs)
@@ -186,8 +216,9 @@ private fun FindSettingWizard() {
                     }
                     Finder.Step.NOISE -> {
                         Text("Learning what changes by itself… don't touch anything for a moment.")
-                        LinearProgressIndicator({ Finder.noiseDone / 3f }, Modifier.fillMaxWidth())
-                        Text("Snapshot ${Finder.noiseDone} of 3", style = MaterialTheme.typography.bodySmall)
+                        LinearProgressIndicator({ Finder.noiseDone / 2f }, Modifier.fillMaxWidth())
+                        Text("Snapshot ${Finder.noiseDone} of 2. Stay in PlusKey until it asks you to change the setting.",
+                            style = MaterialTheme.typography.bodySmall)
                     }
                     Finder.Step.CHANGE -> WaitStep("Change the setting in your phone's Settings app, then come back to PlusKey.", ctx)
                     Finder.Step.BACK -> WaitStep("Now change it back to how it was, then come back to PlusKey.", ctx)
@@ -242,15 +273,21 @@ private fun Results(ctx: Context, close: () -> Unit) {
     var testing by remember { mutableStateOf<Pair<Finder.Found, String?>?>(null) }
     if (Finder.found.isEmpty()) {
         Text("No setting followed your changes.", fontWeight = FontWeight.SemiBold)
-        Text("Some features don't keep their state in the phone's settings store (the one PlusKey can read and change), " +
-            "so they can't be found this way. Try another setting, or use a toggle with your own command.",
+        Text("Some features don't keep their state anywhere PlusKey can read and change (the settings store, system " +
+            "properties and device config), so they can't be found this way. Try again, making the change in the Settings app " +
+            "itself, or use a toggle with your own command.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Report()
         return
     }
     Text(if (Finder.found.size == 1) "Found it." else "These ${Finder.found.size} settings followed your changes. Test one to see which does the job.",
         fontWeight = FontWeight.SemiBold)
-    if (!Finder.exact) Text("None went back exactly to how they were, so these are the closest matches.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    when (Finder.match) {
+        SettingsDiff.Match.EXACT_NOISY -> "These also changed by themselves while PlusKey was getting ready, so test before you keep one."
+        SettingsDiff.Match.CLOSE -> "None went back exactly to how they were, so these are the closest matches."
+        SettingsDiff.Match.ONE_WAY -> "These changed when you changed the setting but didn't change back. Test them to see if one is it."
+        else -> null
+    }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     Text("Name each value if you like (e.g. 80% / 85% / 90%). For a toggle, the value you changed it to counts as on; " +
         "name the original one \"On\" to swap them.", style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -258,7 +295,7 @@ private fun Results(ctx: Context, close: () -> Unit) {
     Finder.found.forEach { f ->
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(f.key.ns, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                Text(SettingsDiff.label(f.key.ns), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
                 Text(f.key.key, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), fontWeight = FontWeight.SemiBold)
                 f.works?.let { Text(if (it) "✓ Works" else "✕ Didn't work", color = if (it) androidx.compose.ui.graphics.Color(0xFF5BD68A)
                     else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge) }
@@ -286,6 +323,8 @@ private fun Results(ctx: Context, close: () -> Unit) {
         }
     }
 
+    Report()
+
     testing?.let { (f, v) ->
         AlertDialog(
             onDismissRequest = {},
@@ -299,6 +338,13 @@ private fun Results(ctx: Context, close: () -> Unit) {
             }) { Text("No, undo it") } },
         )
     }
+}
+
+/** What PlusKey read and saw change, in small print. */
+@Composable
+private fun Report() {
+    if (Finder.report.isNotBlank()) Text(Finder.report.trim(), style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 private fun name(f: Finder.Found, i: Int) = f.names.getOrElse(i) { "" }.trim()

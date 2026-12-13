@@ -22,16 +22,31 @@ class SettingsDiffTest {
         assertEquals(setOf("a", "empty", "url", "multi", "last"), m.keys)
     }
 
-    @Test fun parsesAllThreeNamespaces() {
-        val out = "@@pk_ns=global\nwifi_on=1\nsame=g\n@@pk_ns=system\nscreen_off_timeout=60000\nsame=s\n@@pk_ns=secure\nsame=x=y\n"
-        val s = SettingsDiff.parseSnapshot(out)
-        assertEquals("1", s[Key("global", "wifi_on")])
-        assertEquals("60000", s[Key("system", "screen_off_timeout")])
-        assertEquals("g", s[Key("global", "same")])
-        assertEquals("s", s[Key("system", "same")])
-        assertEquals("x=y", s[Key("secure", "same")])
-        assertEquals(5, s.size)
-        assertTrue(SettingsDiff.snapshotCommand().contains("settings list secure"))
+    @Test fun readsEachSourceAndSpotsCutOffReads() {
+        val g = SettingsDiff.parseSource("global", "wifi_on=1\nsame=x=y\n${SettingsDiff.END}\n")!!
+        assertEquals("1", g[Key("global", "wifi_on")])
+        assertEquals("x=y", g[Key("global", "same")])
+        // No end marker: the read was cut off, so it isn't used.
+        assertEquals(null, SettingsDiff.parseSource("system", "screen_off_timeout=60000\nhalf"))
+        val p = SettingsDiff.parseSource("prop", "[persist.sys.x]: [1]\n[ro.build.id]: [ABC]\n[empty]: []\n[odd]: [a]: [b]\n${SettingsDiff.END}")!!
+        assertEquals("1", p[Key("prop", "persist.sys.x")])
+        assertEquals("", p[Key("prop", "empty")])
+        assertEquals("a]: [b", p[Key("prop", "odd")])
+        assertTrue(Key("prop", "ro.build.id") !in p)
+        val c = SettingsDiff.parseSource("config", "privacy/location_enabled=true\n${SettingsDiff.END}")!!
+        assertEquals("true", c[Key("config", "privacy/location_enabled")])
+        assertTrue(SettingsDiff.sourceCommand("secure").startsWith("settings list secure"))
+        assertTrue(SettingsDiff.sourceCommand("config").endsWith("echo ${SettingsDiff.END}"))
+    }
+
+    @Test fun onlySourcesEverySnapshotReadAreCompared() {
+        val a = mapOf(Key("global", "k") to "1", Key("prop", "p") to "x")
+        val b = mapOf(Key("global", "k") to "2") // the prop read failed this time
+        val c = mapOf(Key("global", "k") to "1", Key("prop", "p") to "y")
+        assertEquals(setOf("global"), SettingsDiff.common(a, b, c))
+        val r = SettingsDiff.candidates(a, b, c, emptySet())
+        assertEquals(listOf(Key("global", "k")), r.list.map { it.key })
+        assertEquals(SettingsDiff.Match.EXACT, r.match)
     }
 
     private fun snap(vararg kv: Pair<String, String>) = kv.associate { Key("global", it.first) to it.second }
@@ -58,18 +73,27 @@ class SettingsDiffTest {
     }
 
     @Test fun keyThatAppearsAndDisappears() {
-        val r = SettingsDiff.candidates(snap(), snap("new" to "1"), snap(), emptySet())
+        val r = SettingsDiff.candidates(snap("x" to "0"), snap("x" to "0", "new" to "1"), snap("x" to "0"), emptySet())
         assertEquals(listOf(SettingsDiff.Candidate(Key("global", "new"), null, "1")), r.list)
     }
 
     @Test fun fallsBackWhenNothingWentBackExactly() {
         val r = SettingsDiff.candidates(snap("k" to "null"), snap("k" to "1"), snap("k" to "0"), emptySet())
         assertFalse(r.exact)
+        assertEquals(SettingsDiff.Match.CLOSE, r.match)
         assertEquals(listOf(Key("global", "k")), r.list.map { it.key })
-        // Changed once and stayed: not a match.
-        assertTrue(SettingsDiff.candidates(snap("k" to "0"), snap("k" to "1"), snap("k" to "1"), emptySet()).list.isEmpty())
-        // Noise never counts.
-        assertTrue(SettingsDiff.candidates(snap("k" to "0"), snap("k" to "1"), snap("k" to "0"), setOf(Key("global", "k"))).list.isEmpty())
+        // Changed once and stayed: only offered when nothing better exists.
+        val oneWay = SettingsDiff.candidates(snap("k" to "0", "j" to "a"), snap("k" to "1", "j" to "b"), snap("k" to "1", "j" to "a"), emptySet())
+        assertEquals(SettingsDiff.Match.EXACT, oneWay.match)
+        assertEquals(listOf(Key("global", "j")), oneWay.list.map { it.key })
+        assertEquals(SettingsDiff.Match.ONE_WAY, SettingsDiff.candidates(snap("k" to "0"), snap("k" to "1"), snap("k" to "1"), emptySet()).match)
+        // Something that also moved during the noise check still counts if it followed the user exactly,
+        // but only after anything quiet.
+        val noisy = SettingsDiff.candidates(snap("k" to "0"), snap("k" to "1"), snap("k" to "0"), setOf(Key("global", "k")))
+        assertEquals(SettingsDiff.Match.EXACT_NOISY, noisy.match)
+        // Noise that didn't go back is never offered.
+        assertEquals(SettingsDiff.Match.NONE,
+            SettingsDiff.candidates(snap("k" to "0"), snap("k" to "1"), snap("k" to "2"), setOf(Key("global", "k"))).match)
     }
 
     @Test fun distinctValuesKeepOrder() {
@@ -120,6 +144,11 @@ class SettingsDiffTest {
             assertEquals(sh, "[delete]\n[system]\n[k]\n", run(sh, cyc.replace("{qvalue}", com.pluskey.shell.Sh.q("null"))))
             val (simple, _) = SettingsDiff.cyclerCommands("system", "k", listOf("1", "2", "3"))
             assertEquals(sh, "[put]\n[system]\n[k]\n[$nasty]\n", run(sh, simple.replace("{qvalue}", com.pluskey.shell.Sh.q(nasty))))
+            // Properties and device config are set their own way.
+            assertEquals(sh, "[persist.x]\n[$nasty]\n", run(sh, "setprop() { for a in \"\$@\"; do printf '[%s]\\n' \"\$a\"; done; }; " +
+                SettingsDiff.putCommand("prop", "persist.x", nasty)))
+            assertEquals(sh, "[put]\n[privacy]\n[flag]\n[$nasty]\n", run(sh, "device_config() { for a in \"\$@\"; do printf '[%s]\\n' \"\$a\"; done; }; " +
+                SettingsDiff.putCommand("config", "privacy/flag", nasty)))
             // Exact status check.
             val sw = SettingsDiff.switchCommands("system", "k", "0", "10")
             assertEquals(sh, "PK_ON\n", run(sh, sw.status, current = "0"))
