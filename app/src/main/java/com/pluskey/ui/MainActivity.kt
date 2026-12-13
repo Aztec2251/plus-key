@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
         Setup.enableAccessibilityDirect(this) // silently re-enable if we hold the permission
         resumeTick.intValue++
         com.pluskey.Updater.autoCheck(this)
+        com.pluskey.Announcements.autoCheck(this)
         com.pluskey.apps.Uad.autoRefresh(this)
     }
 }
@@ -179,6 +180,7 @@ private fun Screen(tick: Int) {
             // The terminal shows its own shell status line instead.
             if (page != Page.TERMINAL) SetupCard(tick)
             UpdateBanner()
+            AnnouncementDialog()
             when (page) {
                 Page.TOGGLES -> TogglesScreen(tick)
                 Page.FLOWS -> FlowsScreen()
@@ -195,6 +197,7 @@ private fun Screen(tick: Int) {
                     ShizukuCard()
                     WatchdogCard()
                     UpdateCard()
+                    FeedbackCard()
                     AppManagementCard()
                     WidgetCard()
                     GamingCard()
@@ -379,7 +382,10 @@ private fun SetupCard(tick: Int) {
             if (shizuku == ShizukuState.NEEDS_PERMISSION) ShizukuBridge.requestPermission()
             else ctx.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let(ctx::startActivity)
         }
-        StatusRow(a11y, "Button access (accessibility)", "Open") {
+        val paused = remember(tick, refresh) { com.pluskey.toggles.A11ySwitch.paused(ctx) }
+        if (!a11y && paused) StatusRow(false, "Button access is off (your PlusKey accessibility toggle)", "Turn on") {
+            scope.launch { com.pluskey.toggles.A11ySwitch.set(ctx, true); refresh++ }
+        } else StatusRow(a11y, "Button access (accessibility)", "Open") {
             ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         StatusRow(media, "Media control access", "Open") {

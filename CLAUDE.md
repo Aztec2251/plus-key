@@ -15,3 +15,10 @@
 - To release: bump `pkVersionCode` / `pkVersionName` in `gradle.properties`, commit, push, then push a tag `v<versionName>`.
   `.github/workflows/release.yml` builds, tests, checks the signature and publishes `PlusKey.apk` to the release.
   Download links point at `releases/latest/download/PlusKey.apk`.
+
+## Announcements (news without an update)
+- `announcement.md` on `main` is shown once as a pop-up to everyone who has update checks on.
+- Line 1 is its number: a number higher than the last one a phone saw is new; 0 shows nothing. Editing the text
+  without changing the number does not show it again. Then a `# Title` line, optional `button: Label | page-or-link`
+  and `until: YYYY-MM-DD` lines, then the message (**bold**, [links](…), `- ` bullets).
+- Like releases, the owner decides when to send one: don't change the number unless asked.

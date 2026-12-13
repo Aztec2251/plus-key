@@ -1,0 +1,71 @@
+package com.pluskey
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.time.LocalDate
+
+class AnnouncementsTest {
+    @Test fun parsesNumberTitleOptionsAndBody() {
+        val a = Announcements.parse("3\r\n# Hello there\r\nbutton: Try it | apps\r\nuntil: 2027-01-31\r\n\r\nLine one\r\nuntil: stays text\r\n")!!
+        assertEquals(3, a.number)
+        assertEquals("Hello there", a.title)
+        assertEquals("Try it", a.buttonLabel)
+        assertEquals("apps", a.buttonTarget)
+        assertEquals(LocalDate.of(2027, 1, 31), a.until)
+        assertEquals("Line one\nuntil: stays text", a.body)
+    }
+
+    @Test fun plainTitleWithoutHashAndNoOptions() {
+        val a = Announcements.parse("\n  7 \nNews\nSome **bold** text")!!
+        assertEquals(7, a.number)
+        assertEquals("News", a.title)
+        assertNull(a.buttonLabel)
+        assertEquals("Some **bold** text", a.body)
+    }
+
+    @Test fun nothingToShow() {
+        assertNull(Announcements.parse(""))
+        assertNull(Announcements.parse("0\n# Title\nText"))
+        assertNull(Announcements.parse("abc\n# Title"))
+        assertNull(Announcements.parse("4\n"))
+        assertNull(Announcements.parse("404: Not Found"))
+    }
+
+    @Test fun badOptionsAreIgnored() {
+        val a = Announcements.parse("2\n# T\nbutton: no target\nuntil: someday\nBody")!!
+        assertNull(a.buttonLabel); assertNull(a.until)
+        assertEquals("Body", a.body)
+    }
+
+    @Test fun showsOnlyNewerAndNotExpired() {
+        val a = Announcements.parse("5\n# T\nuntil: 2027-01-31\nx")!!
+        val day = LocalDate.of(2027, 1, 31)
+        assertTrue(Announcements.shouldShow(a, 4, day))
+        assertTrue(Announcements.shouldShow(a, 0, day))
+        assertFalse(Announcements.shouldShow(a, 5, day))
+        assertFalse(Announcements.shouldShow(a, 9, day))
+        assertFalse(Announcements.shouldShow(a, 4, day.plusDays(1)))
+    }
+
+    @Test fun repoTemplateShowsNothing() {
+        val f = listOf(File("announcement.md"), File("../announcement.md")).first { it.exists() }
+        assertNull(Announcements.parse(f.readText()))
+    }
+}
+
+class A11ySwitchTest {
+    private val me = "com.pluskey/com.pluskey.service.KeyService"
+    @Test fun addsAndRemovesOnlyPlusKey() {
+        val f = com.pluskey.toggles.A11ySwitch::withService
+        assertEquals("a/b:$me", f("a/b", me, true))
+        assertEquals("a/b:$me", f("a/b:$me", me, true))
+        assertEquals("a/b:c/d", f("a/b:${me.uppercase()}:c/d", me, false))
+        assertEquals("", f(me, me, false))
+        assertEquals(me, f(null, me, true))
+        assertEquals("", f(null, me, false))
+    }
+}

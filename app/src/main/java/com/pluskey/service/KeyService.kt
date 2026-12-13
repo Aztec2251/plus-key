@@ -79,6 +79,8 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     override fun onServiceConnected() {
         instance = this
+        // Back on (from the toggle, Android's settings or anywhere else): PlusKey may keep it on again.
+        com.pluskey.toggles.A11ySwitch.clearPause(this)
         audio = getSystemService(AudioManager::class.java)
         engine = KeyEngine(this)
         media = Media(this, this)

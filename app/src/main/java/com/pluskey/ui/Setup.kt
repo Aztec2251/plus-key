@@ -26,6 +26,8 @@ object Setup {
 
     /** Turns the accessibility service on by writing the secure setting (no Settings screen). */
     fun enableAccessibilityDirect(ctx: Context): Boolean {
+        // Switched off on purpose with the "PlusKey accessibility" toggle: leave it off.
+        if (com.pluskey.toggles.A11ySwitch.paused(ctx)) return false
         if (!canWriteSecure(ctx) || accessibilityOn(ctx)) return accessibilityOn(ctx)
         val cr = ctx.contentResolver
         val cur = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
@@ -70,6 +72,7 @@ object Setup {
         ShizukuBridge.exec("appops set $pkg SCHEDULE_EXACT_ALARM allow") // time triggers
         allowBackgroundShell(pkg)
         ShizukuBridge.exec("cmd notification allow_listener ${ComponentName(ctx, MediaListener::class.java).flattenToString()}")
+        com.pluskey.toggles.A11ySwitch.clearPause(ctx)
         enableAccessibilityDirect(ctx)
         return true
     }

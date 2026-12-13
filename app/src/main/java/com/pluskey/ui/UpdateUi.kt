@@ -130,7 +130,7 @@ fun UpdateCard() {
     IconSection(R.drawable.ic_t_settings, "Updates") {
         Text("PlusKey ${Updater.current}", fontWeight = FontWeight.SemiBold)
         SwitchRow("Check for updates when I open the app", cfg.updateCheck) { v -> Store.update { it.copy(updateCheck = v) } }
-        Text("Only asks GitHub for the latest release, at most every 6 hours and only when you're online. Nothing about you is sent.",
+        Text("Asks GitHub for the latest release and any news from the developer when you open the app, only when you're online. Nothing about you is sent.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         UpdateBody(s, banner = false)
         if (s !is Updater.State.Downloading && s !is Updater.State.Installing && s !is Updater.State.Available)

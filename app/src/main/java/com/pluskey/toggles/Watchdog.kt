@@ -55,7 +55,7 @@ object Watchdog {
     fun check(ctx: Context) {
         AutoBackup.runIfDue(ctx)
         if (!Store.current.watchdog) { cancel(ctx, ID_A11Y); cancel(ctx, ID_SHIZUKU); return }
-        if (com.pluskey.ui.Setup.accessibilityOn(ctx)) cancel(ctx, ID_A11Y)
+        if (com.pluskey.ui.Setup.accessibilityOn(ctx) || A11ySwitch.paused(ctx)) cancel(ctx, ID_A11Y)
         else {
             // Try to put it back silently first (works once one-tap setup has been done).
             if (com.pluskey.ui.Setup.enableAccessibilityDirect(ctx)) cancel(ctx, ID_A11Y)

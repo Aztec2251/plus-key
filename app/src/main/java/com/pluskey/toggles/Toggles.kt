@@ -154,6 +154,10 @@ object Toggles {
         }
         Regex("""^\s*@app\s+video60\s+(on|off)\s*$""").find(cmd)?.let { return VideoRate.set(it.groupValues[1] == "on") }
         Regex("""^\s*@app\s+feed60\s+(on|off)\s*$""").find(cmd)?.let { return VideoRate.set(it.groupValues[1] == "on", feed = true) }
+        Regex("""^\s*@app\s+a11y\s+(on|off|status)\s*$""").find(cmd)?.let {
+            val v = it.groupValues[1]
+            return if (v == "status") Result(true, A11ySwitch.status(app)) else A11ySwitch.set(app, v == "on")
+        }
         appCommand(cmd)?.let { return it }
         flowCommand(cmd)?.let { return it }
         if (!ShizukuBridge.awaitReady()) return Result(false, "Shizuku isn't connected")
@@ -253,6 +257,22 @@ object Toggles {
             onCmd = "t=\$(settings get system screen_off_timeout); [ \"\$t\" != 2147483647 ] && echo \"\$t\" > /data/local/tmp/pluskey_timeout; settings put system screen_off_timeout 2147483647",
             offCmd = "settings put system screen_off_timeout \"\$(cat /data/local/tmp/pluskey_timeout 2>/dev/null || echo 60000)\"",
             statusCmd = "settings get system screen_off_timeout", onMatch = "2147483647",
+        ),
+        Toggle(
+            title = "Private DNS", icon = TileIcon.SHIELD,
+            // On: back to the mode it had (your provider, or Automatic when none is set).
+            onCmd = "m=\$(cat /data/local/tmp/pluskey_dns 2>/dev/null); h=\$(settings get global private_dns_specifier); " +
+                "if [ -z \"\$m\" ]; then if [ -n \"\$h\" ] && [ \"\$h\" != null ]; then m=hostname; else m=opportunistic; fi; fi; " +
+                "settings put global private_dns_mode \"\$m\"",
+            offCmd = "m=\$(settings get global private_dns_mode); case \"\$m\" in hostname|opportunistic) echo \"\$m\" > /data/local/tmp/pluskey_dns;; esac; " +
+                "settings put global private_dns_mode off",
+            statusCmd = "m=\$(settings get global private_dns_mode); [ \"\$m\" = off ] && echo PK_OFF || echo PK_ON", onMatch = "PK_ON",
+        ),
+        Toggle(
+            title = "PlusKey accessibility", icon = TileIcon.KEYBOARD,
+            // Off for apps that refuse to run while an accessibility service is on (some banking apps). Key rules stop while it's off.
+            onCmd = "@app a11y on", offCmd = "@app a11y off",
+            statusCmd = "@app a11y status", onMatch = "on",
         ),
         Toggle(
             title = "Gaming mode", icon = TileIcon.GAME, offIcon = TileIcon.GAME_X,
