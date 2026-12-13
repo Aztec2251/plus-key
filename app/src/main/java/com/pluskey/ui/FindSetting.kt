@@ -14,6 +14,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -72,7 +79,13 @@ internal object Finder {
         /** The user's answer to "what kind is it?": true = several options, false = on/off, null = not chosen yet. */
         var several by mutableStateOf<Boolean?>(null)
         val isSeveral get() = several ?: (values.size >= 3)
-        fun add(v: String?) { if (v !in values) { values += v; names += "" } }
+        /** The value it had before the user touched it (stays put when the list is reordered). */
+        var original: String? = null
+        fun add(v: String?) { if (values.isEmpty()) original = v; if (v !in values) { values += v; names += "" } }
+        fun move(from: Int, to: Int) {
+            if (from !in values.indices || to !in values.indices) return
+            values.add(to, values.removeAt(from)); names.add(to, names.removeAt(from))
+        }
     }
 
     var open by mutableStateOf(false)
@@ -319,7 +332,7 @@ private fun Results(ctx: Context, close: () -> Unit) {
             dismissButton = { TextButton({
                 f.works = false; testing = null
                 // Put the original value back.
-                scope.launch { Toggles.exec(SettingsDiff.putCommand(f.key.ns, f.key.key, f.values.firstOrNull())) }
+                scope.launch { Toggles.exec(SettingsDiff.putCommand(f.key.ns, f.key.key, f.original)) }
             }) { Text("No, undo it") } },
         )
     }
@@ -347,15 +360,40 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
             f.works?.let { Text(if (it) "✓ Works" else "✕ Didn't work", color = if (it) androidx.compose.ui.graphics.Color(0xFF5BD68A)
                 else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge) }
 
+            // Drag a row by its handle to reorder; rows are keyed by value so the dragged one stays under the finger.
+            var dragIdx by remember { mutableStateOf<Int?>(null) }
+            var dragDy by remember { mutableStateOf(0f) }
+            var rowH by remember { mutableStateOf(1f) }
             f.values.forEachIndexed { i, v ->
+              androidx.compose.runtime.key(v) {
                 val named = f.names.getOrElse(i) { "" }
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                val lifted = dragIdx == i
+                Row(Modifier.fillMaxWidth()
+                    .onSizeChanged { rowH = it.height.toFloat().coerceAtLeast(1f) }
+                    .zIndex(if (lifted) 1f else 0f)
+                    .graphicsLayer { translationY = if (lifted) dragDy else 0f; shadowElevation = if (lifted) 8f else 0f }
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (lifted) MaterialTheme.colorScheme.surfaceContainerHighest else androidx.compose.ui.graphics.Color.Transparent)
                     .combinedClickable(onClick = { renaming = i }, onLongClick = { renaming = i }),
                     verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.pluskey.R.drawable.ic_drag), "Drag to reorder",
+                        Modifier.padding(start = 2.dp).size(36.dp).padding(6.dp).pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragStart = { dragIdx = f.values.indexOf(v); dragDy = 0f },
+                                onDragEnd = { dragIdx = null; dragDy = 0f },
+                                onDragCancel = { dragIdx = null; dragDy = 0f },
+                            ) { change, amount ->
+                                change.consume()
+                                val at = dragIdx ?: return@detectDragGestures
+                                dragDy += amount.y
+                                if (dragDy > rowH / 2 && at < f.values.lastIndex) { f.move(at, at + 1); dragIdx = at + 1; dragDy -= rowH }
+                                else if (dragDy < -rowH / 2 && at > 0) { f.move(at, at - 1); dragIdx = at - 1; dragDy += rowH }
+                            }
+                        }, tint = muted)
                     Column(Modifier.weight(1f).padding(vertical = 6.dp, horizontal = 4.dp)) {
                         Text(named.ifBlank { SettingsDiff.shown(v) }, style = if (named.isBlank())
                             MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge)
-                        val sub = listOfNotNull(if (named.isNotBlank()) SettingsDiff.shown(v) else null, if (i == 0) "original" else null)
+                        val sub = listOfNotNull(if (named.isNotBlank()) SettingsDiff.shown(v) else null, if (v == f.original) "original" else null)
                         if (sub.isNotEmpty()) Text(sub.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                     TextButton({
@@ -363,12 +401,13 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
                         onTest(v)
                     }) { Text("Test") }
                 }
+              }
             }
             TextButton({ adding = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
                 Text("+ Add a value")
             }
-            Text(if (f.isSeveral) "Tap a value to name it. Change the setting in the Settings app and come back to add more."
-                else "Tap a value to name it. The first two values are used: the one you changed it to is on.",
+            Text(if (f.isSeveral) "Tap a value to name it, drag ⠿ to reorder. Change the setting in the Settings app and come back to add more."
+                else "Tap a value to name it, drag ⠿ to reorder. The top two are used: the second one is on.",
                 style = MaterialTheme.typography.bodySmall, color = muted)
             Button({ if (f.isSeveral) makeCycler(ctx, f) else makeSwitch(ctx, f); close() }, Modifier.fillMaxWidth(),
                 enabled = f.values.size >= 2) { Text("Done") }
