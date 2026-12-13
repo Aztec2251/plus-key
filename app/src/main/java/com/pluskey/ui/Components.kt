@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -234,7 +235,15 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
             Text(describe(ctx, action), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Icon(painterResource(com.pluskey.R.drawable.ic_expand), null, Modifier.size(20.dp))
         }
-        DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 480.dp).widthIn(min = 260.dp)) {
+        if (menu) androidx.compose.ui.window.Dialog({ menu = false }) {
+        androidx.compose.material3.Surface(
+            Modifier.fillMaxWidth().heightIn(max = 600.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ) {
+        Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(vertical = 12.dp)) {
+            Text("What should it do?", Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleLarge)
             fun choose(t: ActionType) {
                 menu = false
                 when (t) {
@@ -248,7 +257,7 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
             }
             actionGroups.forEachIndexed { gi, (group, types) ->
                 if (gi > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                Text(group, Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
+                Text(group, Modifier.padding(start = 20.dp, top = 6.dp, bottom = 2.dp),
                     style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 types.forEach { t ->
                     val selected = t == action.type
@@ -268,6 +277,8 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
                     )
                 }
             }
+        }
+        }
         }
     }
 
