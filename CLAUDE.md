@@ -9,6 +9,9 @@
 - Every release needs `release-notes/<versionName>.md`: a brief, plain-language summary of what changes (a few
   bullets, one per feature, newest first). The app's update pop-up shows exactly this text so people can decide
   whether they want the update — keep it short and say what each change does for the user.
+- The owner decides when to release. Push changes to `main` freely, but never push a release tag or start the
+  Release workflow unless asked. Small changes are meant to pile up and go out together; when a release is asked
+  for, write the release notes to cover everything since the previous release.
 - To release: bump `pkVersionCode` / `pkVersionName` in `gradle.properties`, commit, push, then push a tag `v<versionName>`.
   `.github/workflows/release.yml` builds, tests, checks the signature and publishes `PlusKey.apk` to the release.
   Download links point at `releases/latest/download/PlusKey.apk`.
