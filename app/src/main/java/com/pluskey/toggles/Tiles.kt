@@ -43,7 +43,7 @@ abstract class ToggleTile(private val slot: Int) : TileService() {
         busy = true
         com.pluskey.service.Haptics.event(this, com.pluskey.service.Haptics.Event.TILE, t.haptic)
         // Show the new state right away; the real result corrects it if the command fails.
-        if (t.isCycle) qsTile?.apply { subtitle = Toggles.nextValue(t) + t.suffix; updateTile() }
+        if (t.isCycle) qsTile?.apply { subtitle = t.labelFor(Toggles.nextValue(t)); updateTile() }
         else if (!t.oneShot) qsTile?.apply { state = if (Toggles.isOn(t)) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE; updateTile() }
         scope.launch {
             Toggles.flip(this@ToggleTile, t)

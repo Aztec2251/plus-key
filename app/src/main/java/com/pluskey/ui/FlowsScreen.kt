@@ -120,7 +120,7 @@ private fun FlowCard(f: Flow, isRunning: Boolean, onEdit: () -> Unit) {
     val first = f.triggers.firstOrNull()?.let { Blocks[it.type] }
     val color = first?.cat?.color?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
     Card(
-        Modifier.fillMaxWidth().clickable(onClick = onEdit),
+        Modifier.fillMaxWidth().anchor("flow:${f.id}").clickable(onClick = onEdit),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Row(Modifier.padding(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -48,7 +48,7 @@ object StatusIcon {
         )
         val n = Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(Icon.createWithBitmap(valueBadge(v)))
-            .setContentTitle("${t.title}: $v${t.suffix}")
+            .setContentTitle("${t.title}: ${t.labelFor(v)}")
             .setContentText("Tap the Quick Settings tile to change it")
             .setOngoing(true)
             .setOnlyAlertOnce(true)

@@ -55,6 +55,43 @@ object AppUsage {
         return Report(head.first, head.second, apps)
     }
 
+    // ---------- screen time (App management) ----------
+
+    /** When an app was last in front, and how long it was in front over the last [USE_DAYS] days. */
+    data class Use(val lastUsed: Long, val foregroundMs: Long)
+
+    const val USE_DAYS = 30
+
+    fun hasUsageAccess(ctx: Context): Boolean {
+        val ops = ctx.getSystemService(android.app.AppOpsManager::class.java)
+        return ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS, android.os.Process.myUid(), ctx.packageName) ==
+            android.app.AppOpsManager.MODE_ALLOWED
+    }
+
+    /** Lets PlusKey read usage stats, through Shizuku (no settings page to visit). */
+    suspend fun grantUsageAccess(ctx: Context): Boolean {
+        if (hasUsageAccess(ctx)) return true
+        com.pluskey.shell.ShizukuBridge.exec("appops set ${com.pluskey.shell.Sh.q(ctx.packageName)} GET_USAGE_STATS allow") ?: return false
+        return hasUsageAccess(ctx)
+    }
+
+    /** Per package; empty without usage access. */
+    fun usage(ctx: Context): Map<String, Use> {
+        if (!hasUsageAccess(ctx)) return emptyMap()
+        val usm = ctx.getSystemService(android.app.usage.UsageStatsManager::class.java)
+        val now = System.currentTimeMillis()
+        val day = 86_400_000L
+        val recent = runCatching { usm.queryAndAggregateUsageStats(now - USE_DAYS * day, now) }.getOrNull().orEmpty()
+        // Android keeps yearly summaries for a while, so "last used" can reach further back than the screen time.
+        val longer = runCatching { usm.queryAndAggregateUsageStats(now - 730 * day, now) }.getOrNull().orEmpty()
+        return (recent.keys + longer.keys).associateWith { pkg ->
+            Use(
+                lastUsed = maxOf(recent[pkg]?.lastTimeUsed ?: 0, longer[pkg]?.lastTimeUsed ?: 0).takeIf { it > 0 && it <= now + day } ?: 0,
+                foregroundMs = recent[pkg]?.totalTimeInForeground ?: 0,
+            )
+        }
+    }
+
     fun icon(ctx: Context, pkg: String?) = pkg?.let {
         runCatching { ctx.packageManager.getApplicationIcon(it) }.getOrNull()
     }

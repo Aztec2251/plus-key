@@ -293,7 +293,12 @@ data class Toggle(
     val offIcon: TileIcon? = null,
     /** Vibration for this toggle's tile; null = the default from Settings. */
     val haptic: HapticStyle? = null,
+    /** Cycle toggles: a name for each of [values] (same order), e.g. "Low" for "0". Blank = show the value. */
+    val names: List<String> = emptyList(),
 ) {
+    /** What to show for one option: its name if it has one, else the value and unit. */
+    fun labelFor(v: String): String = names.getOrNull(values.indexOf(v))?.takeIf { it.isNotBlank() } ?: (v + suffix)
+
     fun iconFor(on: Boolean): TileIcon {
         val off = offIcon
         if (off == null || isCycle || oneShot) return icon

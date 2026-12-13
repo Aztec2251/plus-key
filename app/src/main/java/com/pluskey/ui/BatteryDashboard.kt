@@ -242,6 +242,8 @@ private fun AppIcon(pkg: String?, size: Int = 36) {
 @Composable
 fun BatteryDashboard() {
     var open by rememberSaveable { mutableStateOf("") }
+    // Search can open one of the detail pages directly.
+    LaunchedEffect(Nav.seq) { Nav.takeDetail(Page.BATTERY)?.let { open = it } }
     BackHandler(open.isNotEmpty()) { open = "" }
     LaunchedEffect(open) { ScrollTop.n++ }
     if (open.isNotEmpty()) {

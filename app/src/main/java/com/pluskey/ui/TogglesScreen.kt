@@ -98,6 +98,7 @@ fun TogglesScreen(tick: Int) {
                 }
             }
         }
+        FindSettingButton()
     }
 
     editing?.let { t ->
@@ -117,7 +118,7 @@ private fun ToggleRow(t: Toggle, onEdit: () -> Unit) {
     val result = outputs[t.id]
 
     Card(
-        Modifier.fillMaxWidth().clickable(onClick = onEdit),
+        Modifier.fillMaxWidth().anchor("toggle:${t.id}").clickable(onClick = onEdit),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
@@ -131,7 +132,7 @@ private fun ToggleRow(t: Toggle, onEdit: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 if (t.isCycle) {
-                    Text(values[t.id]?.let { it + t.suffix } ?: "?", style = MaterialTheme.typography.titleMedium,
+                    Text(values[t.id]?.let { t.labelFor(it) } ?: "?", style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.primary)
                 } else if (t.oneShot) {
                     FilledTonalButton({ busy = true; scope.launch { Toggles.set(ctx, t, true); busy = false } }, enabled = !busy) {
@@ -146,7 +147,7 @@ private fun ToggleRow(t: Toggle, onEdit: () -> Unit) {
                     t.values.forEach { v ->
                         FilterChip(values[t.id] == v, {
                             if (!busy) { busy = true; scope.launch { Toggles.setValue(ctx, t, v); busy = false } }
-                        }, { Text(v + t.suffix) })
+                        }, { Text(t.labelFor(v)) })
                     }
                 }
             }
@@ -193,7 +194,7 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                 OutlinedTextField(title, { title = it }, Modifier.fillMaxWidth(), label = { Text("Title") }, singleLine = true)
                 OutlinedTextField(options, { options = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Options (optional)") },
-                    supportingText = { Text("e.g. 80, 85, 90 makes a tile that steps through them; use {value} in the command") })
+                    supportingText = { Text("e.g. 80, 85, 90 makes a tile that steps through them; use {value} in the command ({qvalue} adds quotes)") })
                 if (cycle) OutlinedTextField(suffix, { suffix = it }, Modifier.fillMaxWidth(), singleLine = true,
                     label = { Text("Unit shown after value (optional)") })
                 OutlinedTextField(onCmd, { onCmd = it }, Modifier.fillMaxWidth(), label = { Text(if (cycle) "Command" else "On command") }, textStyle = mono,
@@ -267,11 +268,13 @@ private fun ToggleEditor(initial: Toggle, isNew: Boolean, onDismiss: () -> Unit)
                 val t = (if (vals.isNotEmpty()) initial.copy(
                     title = title.trim(), onCmd = onCmd.trim(), offCmd = "", statusCmd = statusCmd.trim(), onMatch = "",
                     icon = icon, tileSlot = slot, values = vals, suffix = suffix.trim(), statusBar = statusBar, offIcon = null,
+                    // Names belong to the options they were given for.
+                    names = if (vals == initial.values) initial.names else emptyList(),
                 ) else initial.copy(
                     title = title.trim(), onCmd = onCmd.trim(), offCmd = offCmd.trim(),
                     statusCmd = if (offCmd.isBlank()) "" else statusCmd.trim(),
                     onMatch = if (offCmd.isBlank() || statusCmd.isBlank()) "" else onMatch.trim(),
-                    icon = icon, tileSlot = slot, values = emptyList(), suffix = "",
+                    icon = icon, tileSlot = slot, values = emptyList(), suffix = "", names = emptyList(),
                     offIcon = if (offCmd.isBlank()) null else offIcon,
                 )).copy(haptic = haptic)
                 Store.update { c ->

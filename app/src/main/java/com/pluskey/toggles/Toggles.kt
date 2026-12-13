@@ -43,7 +43,8 @@ object Toggles {
 
     // ---------- live updates ----------
 
-    private val settingRe = Regex("""^\s*settings\s+get\s+(system|secure|global)\s+(\S+)\s*$""")
+    // The key may be shell-quoted ('key'), as toggles made by Find a setting are.
+    private val settingRe = Regex("""^\s*settings\s+get\s+(system|secure|global)\s+'?([^\s']+)'?\s*$""")
     private val observers = mutableListOf<android.database.ContentObserver>()
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -104,10 +105,11 @@ object Toggles {
 
     fun valueOf(t: Toggle) = _value.value[t.id]
 
-    fun valueLabel(t: Toggle) = valueOf(t)?.let { it + t.suffix } ?: "?"
+    fun valueLabel(t: Toggle) = valueOf(t)?.let { t.labelFor(it) } ?: "?"
 
     suspend fun setValue(ctx: Context, t: Toggle, v: String): Result {
-        val r = exec(t.onCmd.replace("{value}", v))
+        // {qvalue} is the value shell-quoted (safe for anything); {value} is pasted in as it is.
+        val r = exec(t.onCmd.replace("{qvalue}", com.pluskey.shell.Sh.q(v)).replace("{value}", v))
         _output.value = _output.value + (t.id to r)
         if (r.ok) {
             if (t.statusCmd.isNotBlank()) refresh(t) else rememberValue(t, v)

@@ -34,6 +34,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -132,6 +133,8 @@ fun TerminalScreen() {
 
     // One drawer open at a time: recent, favorites, handy commands, options.
     var drawer by rememberSaveable { mutableStateOf(-1) }
+    // Search can open the Scripts drawer.
+    LaunchedEffect(Nav.seq) { if (Nav.takeDetail(Page.TERMINAL) == "scripts") drawer = 2 }
     val drawers = listOf("Recent", "Saved", "Scripts", "Handy", "More")
     val scripts = com.pluskey.model.Store.config.collectAsState().value.scripts
     var naming by remember { mutableStateOf(false) }
@@ -149,7 +152,7 @@ fun TerminalScreen() {
                 if (items.isEmpty()) Text(empty, Modifier.padding(14.dp), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 items.forEach { (title, c) ->
-                    Row(Modifier.fillMaxWidth().clickable { cmd = c }.padding(start = 14.dp, top = 4.dp, bottom = 4.dp),
+                    Row(Modifier.fillMaxWidth().anchor("cmd:$c").clickable { cmd = c }.padding(start = 14.dp, top = 4.dp, bottom = 4.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             if (title.isNotEmpty()) Text(title, style = MaterialTheme.typography.bodyMedium)

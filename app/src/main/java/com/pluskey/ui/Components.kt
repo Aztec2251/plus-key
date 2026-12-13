@@ -159,7 +159,7 @@ fun quickLabel(ctx: Context, a: Action): Pair<String, String> {
         ActionType.SPOTIFY -> Apps.label(ctx, a.pkg.ifEmpty { cfg.musicPkg }) to "Play / pause"
         ActionType.TOGGLE -> cfg.toggles.firstOrNull { it.id == a.pkg }?.let { t ->
             t.title to when {
-                t.isCycle -> com.pluskey.toggles.Toggles.value.value[t.id]?.let { it + t.suffix } ?: ""
+                t.isCycle -> com.pluskey.toggles.Toggles.value.value[t.id]?.let { t.labelFor(it) } ?: ""
                 t.oneShot -> ""
                 else -> if (com.pluskey.toggles.Toggles.isOn(t)) "On" else "Off"
             }

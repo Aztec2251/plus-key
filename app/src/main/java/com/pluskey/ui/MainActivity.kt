@@ -111,7 +111,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Page(val label: String, val icon: Int, val about: String = "", val main: Boolean = false) {
+enum class Page(val label: String, val icon: Int, val about: String = "", val main: Boolean = false) {
     TOGGLES("Toggles", R.drawable.ic_t_power, main = true),
     FLOWS("Flows", R.drawable.ic_t_flow, main = true),
     PLUSKEY("Plus Key", R.drawable.ic_plus, main = true),
@@ -120,6 +120,11 @@ private enum class Page(val label: String, val icon: Int, val about: String = ""
     SETTINGS("Settings", R.drawable.ic_t_settings, "Look, vibration, music, backup and tools"),
     REFRESH("Refresh rate", R.drawable.ic_t_monitor, "60 Hz or high, per app and for system UI"),
     STATUSBAR("Status bar icons", R.drawable.ic_t_wifi, "Show or hide icons by Wi-Fi and Bluetooth"),
+    APPS("App management", R.drawable.ic_t_apps, "Uninstall, disable or freeze apps"),
+    ;
+
+    /** Pages that are switched off by their feature flag don't show in the menu. */
+    val available get() = this != APPS || com.pluskey.Features.appManagement
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -128,15 +133,22 @@ private fun Screen(tick: Int) {
     var page by rememberSaveable { mutableStateOf(Page.TOGGLES) }
     var lastMain by rememberSaveable { mutableStateOf(Page.TOGGLES) }
     var menu by rememberSaveable { mutableStateOf(false) }
+    var searching by rememberSaveable { mutableStateOf(false) }
     val scroll = rememberScrollState()
+    Nav.scroll = scroll
     fun go(p: Page) {
         menu = false
+        searching = false
         if (p.main) lastMain = p
         if (p != page) {
             page = p
         }
     }
     LaunchedEffect(page, ScrollTop.n) { scroll.scrollTo(0) }
+    // Search (or anything else) asked for a page.
+    LaunchedEffect(Nav.page, Nav.seq) { Nav.page?.let { go(it); Nav.page = null } }
+    LaunchedEffect(Nav.seq) { Nav.expire() }
+    BackHandler(searching) { searching = false }
     BackHandler(menu) { menu = false }
     BackHandler(!menu && !page.main) { page = lastMain }
     val keyboard = WindowInsets.isImeVisible
@@ -154,6 +166,9 @@ private fun Screen(tick: Int) {
                 Text(page.label, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 // Settings and the rest live behind the menu in the top right.
                 val active = menu || !page.main
+                if (com.pluskey.Features.globalSearch) IconButton({ menu = false; searching = true }) {
+                    Icon(painterResource(R.drawable.ic_search), "Search", Modifier.size(24.dp), tint = Color.White)
+                }
                 IconButton({ menu = !menu }) {
                     val rot by animateFloatAsState(if (menu) 90f else 0f, label = "menu")
                     Icon(painterResource(if (menu) R.drawable.ic_close else R.drawable.ic_menu), "Menu",
@@ -196,6 +211,7 @@ private fun Screen(tick: Int) {
                 Page.BATTERY -> BatteryDashboard()
                 Page.REFRESH -> RefreshScreen()
                 Page.STATUSBAR -> StatusIconsScreen()
+                Page.APPS -> AppManagerScreen(tick)
             }
             Spacer(Modifier.height(if (keyboard) 8.dp else 96.dp))
         }
@@ -215,7 +231,15 @@ private fun Screen(tick: Int) {
             MoreMenu(page) { go(it) }
         }
 
-        if (!keyboard) Row(
+        if (page == Page.APPS && !menu && !searching) AppReviewBar(
+            Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = if (keyboard) 12.dp else 92.dp),
+        )
+
+        AnimatedVisibility(searching, enter = fadeIn(), exit = fadeOut()) {
+            SearchOverlay(onClose = { searching = false })
+        }
+
+        if (!keyboard && !searching) Row(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -260,7 +284,7 @@ private fun MoreMenu(current: Page, onPick: (Page) -> Unit) {
         color = Color.Transparent,
     ) {
         Column(Modifier.padding(vertical = 10.dp).width(IntrinsicSize.Max)) {
-            Page.entries.filterNot { it.main }.forEach { p ->
+            Page.entries.filter { !it.main && it.available }.forEach { p ->
                 val here = p == current
                 Row(
                     Modifier.fillMaxWidth().clickable { onPick(p) }.padding(horizontal = 16.dp, vertical = 10.dp),
@@ -287,7 +311,7 @@ private fun MoreMenu(current: Page, onPick: (Page) -> Unit) {
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(Modifier.anchor("card:$title"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             content()
@@ -831,7 +855,7 @@ private fun RulesCard() {
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         rules.forEach { b ->
             val key = cfg.key(b.keyId) ?: return@forEach
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.anchor("rule:${b.id}"), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("${key.label} · ${b.pressLabel}", style = MaterialTheme.typography.bodyMedium)
                     Text(
