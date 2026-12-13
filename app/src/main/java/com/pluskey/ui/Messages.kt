@@ -43,9 +43,9 @@ import com.pluskey.Updater
 fun pageNamed(t: String): Page? =
     Page.entries.firstOrNull { (it.name.equals(t, true) || it.label.equals(t, true)) && it.available }
 
-/** The little Markdown an announcement uses: **bold**, [links](https://…), bare links, "- " bullets, # headings. */
+/** The little Markdown announcements and update notes use: **bold**, [links](https://…), bare links, "- " bullets, # headings. */
 @Composable
-private fun richText(md: String): AnnotatedString {
+internal fun richText(md: String): AnnotatedString {
     val link = TextLinkStyles(SpanStyle(color = MaterialTheme.colorScheme.primary, textDecoration = TextDecoration.Underline))
     val token = Regex("""\*\*(.+?)\*\*|\[([^\]]+)]\((https?://[^)\s]+)\)|(https?://[^\s)]+)""")
     return buildAnnotatedString {

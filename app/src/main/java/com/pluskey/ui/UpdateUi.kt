@@ -53,7 +53,7 @@ fun UpdateBanner() {
                     Text("You have ${Updater.current}." + if (a.size > 0) " Download %.1f MB.".format(a.size / 1_048_576.0) else "",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("What's new", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Text(plainNotes(a.notes).ifBlank { "No summary for this release." }, style = MaterialTheme.typography.bodyMedium)
+                    Text(richText(a.notes.trim().ifBlank { "No summary for this release." }), style = MaterialTheme.typography.bodyMedium)
                     if (!Updater.canInstall(ctx)) Text("Android will first ask you to allow PlusKey to install apps (once).",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -88,7 +88,7 @@ private fun UpdateBody(s: Updater.State, banner: Boolean) {
             Text("PlusKey ${s.version} is available", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             if (s.version == Updater.skipped(ctx)) Text("You chose not to be reminded about this version.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(plainNotes(s.notes).ifBlank { "No summary for this release." }, style = MaterialTheme.typography.bodySmall)
+            Text(richText(s.notes.trim().ifBlank { "No summary for this release." }), style = MaterialTheme.typography.bodySmall)
             if (!Updater.canInstall(ctx)) Text("First allow PlusKey to install apps — Android asks once, then come back and tap Update now.",
                 style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
