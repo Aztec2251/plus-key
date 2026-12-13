@@ -14,6 +14,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +65,10 @@ internal object Finder {
         val names = mutableStateListOf<String>()
         /** Test result: true it worked, false it didn't, null not tested. */
         var works by mutableStateOf<Boolean?>(null)
+        /** The user's answer to "what kind is it?": true = several options, false = on/off, null = not chosen yet. */
+        var several by mutableStateOf<Boolean?>(null)
+        var naming by mutableStateOf(false)
+        val isSeveral get() = several ?: (values.size >= 3)
         fun add(v: String?) { if (v !in values) { values += v; names += "" } }
     }
 
@@ -295,43 +303,7 @@ private fun Results(ctx: Context, close: () -> Unit) {
     }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 
     if (Finder.found.size > 1) CandidatePills()
-    Finder.found.getOrNull(Finder.selected)?.let { f ->
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(SettingsDiff.label(f.key.ns), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                Text(f.key.key, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), fontWeight = FontWeight.SemiBold)
-                f.works?.let { Text(if (it) "✓ Works" else "✕ Didn't work", color = if (it) androidx.compose.ui.graphics.Color(0xFF5BD68A)
-                    else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge) }
-                f.values.forEachIndexed { i, v ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text(SettingsDiff.shown(v) + if (i == 0) "  (original)" else "",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace))
-                            OutlinedTextField(f.names.getOrElse(i) { "" }, { f.names[i] = it.take(24) }, Modifier.fillMaxWidth(),
-                                singleLine = true, placeholder = { Text("Name (optional)") })
-                        }
-                        TextButton({
-                            scope.launch { Toggles.exec(SettingsDiff.putCommand(f.key.ns, f.key.key, v)) }
-                            testing = f to v
-                        }) { Text("Test") }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (f.values.size == 2) Button({ makeSwitch(ctx, f); close() }, Modifier.weight(1f)) { Text("Make toggle") }
-                    if (f.values.size >= 3) Button({ makeCycler(ctx, f); close() }, Modifier.weight(1f)) { Text("Make cycler") }
-                }
-                if (f.values.size < 2) Text("Only one value was seen, so there's nothing to switch between.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text("Naming the values is optional (e.g. 80% / 85% / 90%). For a toggle, the value you changed it to counts as on; " +
-                    "name the original one \"On\" to swap them.", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Text("More than two choices (like 80%, 85%, 90%)? Set each one in the Settings app and come back after each: " +
-            "they're added above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        OpenSettings(ctx)
-        if (Finder.optionReturns > 0) Text("Options added: ${Finder.optionReturns}", style = MaterialTheme.typography.bodySmall)
-    }
+    Finder.found.getOrNull(Finder.selected)?.let { f -> PickedCard(ctx, f, close) { v -> testing = f to v } }
 
     Report()
 
@@ -347,6 +319,62 @@ private fun Results(ctx: Context, close: () -> Unit) {
                 scope.launch { Toggles.exec(SettingsDiff.putCommand(f.key.ns, f.key.key, f.values.firstOrNull())) }
             }) { Text("No, undo it") } },
         )
+    }
+}
+
+/** The picked setting: what kind it is, its values (test or name each), and the button that makes it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest: (String?) -> Unit) {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(SettingsDiff.label(f.key.ns), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+            Text(f.key.key, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), fontWeight = FontWeight.SemiBold)
+            f.works?.let { Text(if (it) "✓ Works" else "✕ Didn't work", color = if (it) androidx.compose.ui.graphics.Color(0xFF5BD68A)
+                else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge) }
+
+            Text("What kind of setting is it?", style = MaterialTheme.typography.labelLarge)
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                SegmentedButton(!f.isSeveral, { f.several = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("On / off") }
+                SegmentedButton(f.isSeveral, { f.several = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Several options") }
+            }
+
+            Text(if (f.isSeveral) "Options so far" else "Values", style = MaterialTheme.typography.labelLarge)
+            f.values.forEachIndexed { i, v ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(SettingsDiff.shown(v) + if (i == 0) "  (original)" else "",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
+                        if (f.naming) OutlinedTextField(f.names.getOrElse(i) { "" }, { f.names[i] = it.take(24) }, Modifier.fillMaxWidth(),
+                            singleLine = true, placeholder = { Text("Name (optional)") })
+                    }
+                    TextButton({
+                        scope.launch { Toggles.exec(SettingsDiff.putCommand(f.key.ns, f.key.key, v)) }
+                        onTest(v)
+                    }) { Text("Test") }
+                }
+            }
+            if (!f.naming) TextButton({ f.naming = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+                Text("Name the values (optional)")
+            }
+
+            if (f.isSeveral) {
+                Text("Set each option in the Settings app and come back after each one: it's added above. " +
+                    "When you've been through them all, tap Done.", style = MaterialTheme.typography.bodySmall, color = muted)
+                OpenSettings(ctx)
+                Button({ makeCycler(ctx, f); close() }, Modifier.fillMaxWidth(), enabled = f.values.size >= 2) {
+                    Text("Done: make it (${f.values.size} options)")
+                }
+            } else {
+                if (f.values.size < 2) Text("Only one value was seen, so there's nothing to switch between.",
+                    style = MaterialTheme.typography.bodySmall, color = muted)
+                else if (f.naming) Text("The value you changed it to counts as on; name the original one \"On\" to swap them.",
+                    style = MaterialTheme.typography.bodySmall, color = muted)
+                Button({ makeSwitch(ctx, f); close() }, Modifier.fillMaxWidth(), enabled = f.values.size >= 2) { Text("Make toggle") }
+            }
+        }
     }
 }
 
@@ -372,7 +400,7 @@ private fun CandidatePills() {
                         fontWeight = if (sel) FontWeight.SemiBold else null, maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                     Text(f.values.joinToString("  →  ") { SettingsDiff.shown(it) }, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 }
                 if (sel) androidx.compose.material3.Icon(androidx.compose.ui.res.painterResource(com.pluskey.R.drawable.ic_check), null,
