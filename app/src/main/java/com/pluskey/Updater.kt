@@ -36,7 +36,9 @@ object Updater {
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     const val PAGE = "https://github.com/$REPO/releases/latest"
     private const val SNOOZE_MS = 24 * 3_600_000L
-    private var checkedThisLaunch = false
+    /** PlusKey keeps running in the background, so "on open" means every time the app comes to the front. */
+    private const val RECHECK_MS = 15 * 60_000L
+    private var lastAuto = 0L
     private const val ACTION_INSTALLED = "com.pluskey.UPDATE_STATUS"
 
     sealed interface State {
@@ -71,10 +73,16 @@ object Updater {
         cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
     }.getOrDefault(false)
 
-    /** On app open (once per launch): quietly checks if it's switched on and the phone is online. Never shows errors. */
+    /**
+     * Each time the app is opened (at most every 15 minutes): quietly checks if it's switched on and the phone is
+     * online. Never shows errors, and leaves an update that's already showing or downloading alone.
+     */
     fun autoCheck(ctx: Context) {
-        if (checkedThisLaunch || !Store.current.updateCheck || !online(ctx)) return
-        checkedThisLaunch = true
+        if (!Store.current.updateCheck || !online(ctx)) return
+        if (state.value !is State.Idle && state.value !is State.UpToDate) return
+        val now = System.currentTimeMillis()
+        if (now - lastAuto < RECHECK_MS) return
+        lastAuto = now
         check(ctx, quiet = true)
     }
 

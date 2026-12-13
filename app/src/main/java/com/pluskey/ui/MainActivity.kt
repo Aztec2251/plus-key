@@ -98,7 +98,6 @@ class MainActivity : ComponentActivity() {
                 Backdrop { Screen(resumeTick.intValue) }
             }
         }
-        com.pluskey.Updater.autoCheck(this)
     }
 
     override fun onResume() {
@@ -108,6 +107,7 @@ class MainActivity : ComponentActivity() {
         ShizukuBridge.refresh()
         Setup.enableAccessibilityDirect(this) // silently re-enable if we hold the permission
         resumeTick.intValue++
+        com.pluskey.Updater.autoCheck(this)
     }
 }
 
