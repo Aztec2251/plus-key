@@ -53,7 +53,7 @@ import kotlinx.coroutines.launch
  * between steps, and nothing should be lost if the page is rebuilt meanwhile.
  */
 internal object Finder {
-    enum class Step(val n: Int) { INTRO(0), NOISE(1), CHANGE(2), BACK(3), OPTIONS(4), RESULTS(5) }
+    enum class Step(val n: Int) { INTRO(0), NOISE(1), CHANGE(2), BACK(3), RESULTS(4) }
 
     class Found(val key: Key) {
         /** Every value seen, first = the original. */
@@ -86,7 +86,8 @@ internal object Finder {
     /** Set when PlusKey goes to the background during a step that waits for the user. */
     var left = false
 
-    val waiting get() = step == Step.CHANGE || step == Step.BACK || step == Step.OPTIONS
+    /** On the results page, coming back from Settings adds the option that was set there. */
+    val waiting get() = step == Step.CHANGE || step == Step.BACK || (step == Step.RESULTS && found.isNotEmpty())
 
     fun reset() {
         step = Step.INTRO; busy = false; noiseDone = 0; message = null; match = SettingsDiff.Match.NONE; optionReturns = 0
@@ -170,9 +171,9 @@ internal object Finder {
                         // (Read-only system properties were already left out by candidates().)
                         r.list.sortedBy { SettingsDiff.SOURCES.indexOf(it.key.ns) }.take(12)
                             .forEach { c -> found += Found(c.key).apply { add(c.before); add(c.after); add(s[c.key]) } }
-                        step = if (found.isEmpty()) Step.RESULTS else Step.OPTIONS
+                        step = Step.RESULTS
                     }
-                    Step.OPTIONS -> {
+                    Step.RESULTS -> {
                         if (found.none { s[it.key] !in it.values } && !last) continue
                         found.forEach { it.add(s[it.key]) }
                         optionReturns++
@@ -221,8 +222,8 @@ private fun FindSettingWizard() {
         title = { Text("Find a setting") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                LinearProgressIndicator({ step.n / 5f }, Modifier.fillMaxWidth())
-                Text("Step ${minOf(step.n + 1, 6)} of 6", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                LinearProgressIndicator({ step.n / 4f }, Modifier.fillMaxWidth())
+                Text("Step ${step.n + 1} of 5", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when (step) {
                     Finder.Step.INTRO -> {
                         Text("Turn almost any switch or option in your phone's Settings app into a PlusKey toggle.")
@@ -238,15 +239,6 @@ private fun FindSettingWizard() {
                     }
                     Finder.Step.CHANGE -> WaitStep("Change the setting in your phone's Settings app, then come back to PlusKey.", ctx)
                     Finder.Step.BACK -> WaitStep("Now change it back to how it was, then come back to PlusKey.", ctx)
-                    Finder.Step.OPTIONS -> {
-                        Text("Step through its other options (optional)", fontWeight = FontWeight.SemiBold)
-                        Text("If it has more than two choices (like 80%, 85%, 90%), set each one in the Settings app and come back after each. " +
-                            "Otherwise tap Done.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        OpenSettings(ctx)
-                        if (Finder.found.size > 1) Text("Which one did you change? Tap it:", style = MaterialTheme.typography.bodySmall)
-                        CandidatePills()
-                        if (Finder.optionReturns > 0) Text("Options recorded: ${Finder.optionReturns}", style = MaterialTheme.typography.bodySmall)
-                    }
                     Finder.Step.RESULTS -> Results(ctx, ::close)
                 }
                 if (Finder.busy && step != Finder.Step.NOISE) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -257,7 +249,6 @@ private fun FindSettingWizard() {
             when (step) {
                 Finder.Step.INTRO -> TextButton({ Finder.startNoise() }, enabled = !Finder.busy) { Text("Start") }
                 Finder.Step.CHANGE, Finder.Step.BACK -> TextButton({ Finder.capture() }, enabled = !Finder.busy) { Text("I changed it") }
-                Finder.Step.OPTIONS -> TextButton({ Finder.step = Finder.Step.RESULTS }, enabled = !Finder.busy) { Text("Done") }
                 else -> {}
             }
         },
@@ -302,9 +293,6 @@ private fun Results(ctx: Context, close: () -> Unit) {
         SettingsDiff.Match.ONE_WAY -> "These changed when you changed the setting but didn't change back. Test them to see if one is it."
         else -> null
     }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-    Text("Name each value if you like (e.g. 80% / 85% / 90%). For a toggle, the value you changed it to counts as on; " +
-        "name the original one \"On\" to swap them.", style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     if (Finder.found.size > 1) CandidatePills()
     Finder.found.getOrNull(Finder.selected)?.let { f ->
@@ -334,8 +322,15 @@ private fun Results(ctx: Context, close: () -> Unit) {
                 }
                 if (f.values.size < 2) Text("Only one value was seen, so there's nothing to switch between.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Naming the values is optional (e.g. 80% / 85% / 90%). For a toggle, the value you changed it to counts as on; " +
+                    "name the original one \"On\" to swap them.", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        Text("More than two choices (like 80%, 85%, 90%)? Set each one in the Settings app and come back after each: " +
+            "they're added above.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        OpenSettings(ctx)
+        if (Finder.optionReturns > 0) Text("Options added: ${Finder.optionReturns}", style = MaterialTheme.typography.bodySmall)
     }
 
     Report()
