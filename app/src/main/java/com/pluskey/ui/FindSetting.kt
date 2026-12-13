@@ -14,10 +14,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +71,6 @@ internal object Finder {
         var works by mutableStateOf<Boolean?>(null)
         /** The user's answer to "what kind is it?": true = several options, false = on/off, null = not chosen yet. */
         var several by mutableStateOf<Boolean?>(null)
-        var naming by mutableStateOf(false)
         val isSeveral get() = several ?: (values.size >= 3)
         fun add(v: String?) { if (v !in values) { values += v; names += "" } }
     }
@@ -322,33 +325,38 @@ private fun Results(ctx: Context, close: () -> Unit) {
     }
 }
 
-/** The picked setting: what kind it is, its values (test or name each), and the button that makes it. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** The picked setting: a small Toggle/Options switch, its values (tap or hold one to name it, Test to try it),
+ *  "Add a value" to type one in, and Done. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest: (String?) -> Unit) {
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    var renaming by remember { mutableStateOf<Int?>(null) }
+    var adding by remember { mutableStateOf(false) }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(SettingsDiff.label(f.key.ns), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(SettingsDiff.label(f.key.ns), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary)
+                Text(if (f.isSeveral) "Options" else "Toggle", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.width(8.dp))
+                Switch(f.isSeveral, { f.several = it }, Modifier.scale(0.8f))
+            }
             Text(f.key.key, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), fontWeight = FontWeight.SemiBold)
             f.works?.let { Text(if (it) "✓ Works" else "✕ Didn't work", color = if (it) androidx.compose.ui.graphics.Color(0xFF5BD68A)
                 else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelLarge) }
 
-            Text("What kind of setting is it?", style = MaterialTheme.typography.labelLarge)
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                SegmentedButton(!f.isSeveral, { f.several = false }, SegmentedButtonDefaults.itemShape(0, 2)) { Text("On / off") }
-                SegmentedButton(f.isSeveral, { f.several = true }, SegmentedButtonDefaults.itemShape(1, 2)) { Text("Several options") }
-            }
-
-            Text(if (f.isSeveral) "Options so far" else "Values", style = MaterialTheme.typography.labelLarge)
             f.values.forEachIndexed { i, v ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Column(Modifier.weight(1f)) {
-                        Text(SettingsDiff.shown(v) + if (i == 0) "  (original)" else "",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace))
-                        if (f.naming) OutlinedTextField(f.names.getOrElse(i) { "" }, { f.names[i] = it.take(24) }, Modifier.fillMaxWidth(),
-                            singleLine = true, placeholder = { Text("Name (optional)") })
+                val named = f.names.getOrElse(i) { "" }
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .combinedClickable(onClick = { renaming = i }, onLongClick = { renaming = i }),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(vertical = 6.dp, horizontal = 4.dp)) {
+                        Text(named.ifBlank { SettingsDiff.shown(v) }, style = if (named.isBlank())
+                            MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace) else MaterialTheme.typography.bodyLarge)
+                        val sub = listOfNotNull(if (named.isNotBlank()) SettingsDiff.shown(v) else null, if (i == 0) "original" else null)
+                        if (sub.isNotEmpty()) Text(sub.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = muted)
                     }
                     TextButton({
                         scope.launch { Toggles.exec(SettingsDiff.putCommand(f.key.ns, f.key.key, v)) }
@@ -356,25 +364,43 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
                     }) { Text("Test") }
                 }
             }
-            if (!f.naming) TextButton({ f.naming = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                Text("Name the values (optional)")
+            TextButton({ adding = true }, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp)) {
+                Text("+ Add a value")
             }
-
-            if (f.isSeveral) {
-                Text("Set each option in the Settings app and come back after each one: it's added above. " +
-                    "When you've been through them all, tap Done.", style = MaterialTheme.typography.bodySmall, color = muted)
-                OpenSettings(ctx)
-                Button({ makeCycler(ctx, f); close() }, Modifier.fillMaxWidth(), enabled = f.values.size >= 2) {
-                    Text("Done: make it (${f.values.size} options)")
-                }
-            } else {
-                if (f.values.size < 2) Text("Only one value was seen, so there's nothing to switch between.",
-                    style = MaterialTheme.typography.bodySmall, color = muted)
-                else if (f.naming) Text("The value you changed it to counts as on; name the original one \"On\" to swap them.",
-                    style = MaterialTheme.typography.bodySmall, color = muted)
-                Button({ makeSwitch(ctx, f); close() }, Modifier.fillMaxWidth(), enabled = f.values.size >= 2) { Text("Make toggle") }
-            }
+            Text(if (f.isSeveral) "Tap a value to name it. Change the setting in the Settings app and come back to add more."
+                else "Tap a value to name it. The first two values are used: the one you changed it to is on.",
+                style = MaterialTheme.typography.bodySmall, color = muted)
+            Button({ if (f.isSeveral) makeCycler(ctx, f) else makeSwitch(ctx, f); close() }, Modifier.fillMaxWidth(),
+                enabled = f.values.size >= 2) { Text("Done") }
         }
+    }
+
+    renaming?.let { i ->
+        var text by remember(i) { mutableStateOf(f.names.getOrElse(i) { "" }) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("Name this value") },
+            text = { OutlinedTextField(text, { text = it.take(24) }, singleLine = true,
+                label = { Text(SettingsDiff.shown(f.values.getOrNull(i))) }, placeholder = { Text("e.g. High") }) },
+            confirmButton = { TextButton({ if (i < f.names.size) f.names[i] = text.trim(); renaming = null }) { Text("Save") } },
+            dismissButton = { TextButton({ renaming = null }) { Text("Cancel") } })
+    }
+    if (adding) {
+        var value by remember { mutableStateOf("") }
+        var name by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { adding = false },
+            title = { Text("Add a value") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value, { value = it }, singleLine = true, label = { Text("Value") })
+                OutlinedTextField(name, { name = it.take(24) }, singleLine = true, label = { Text("Name (optional)") })
+            } },
+            confirmButton = { TextButton({
+                val v = value.trim()
+                if (v !in f.values) { f.values += v; f.names += name.trim() }
+                adding = false
+            }, enabled = value.isNotBlank()) { Text("Add") } },
+            dismissButton = { TextButton({ adding = false }) { Text("Cancel") } })
     }
 }
 
