@@ -22,7 +22,7 @@ object EcoMode {
     private const val AUTO = "eco_auto"
     private const val SAVE = "/data/local/tmp/pluskey_eco"
 
-    val state = MutableStateFlow(Toggles.flag(FLAG))
+    val state by lazy { MutableStateFlow(Toggles.flag(FLAG)) }
     val on get() = Toggles.flag(FLAG)
 
     /* ---------- saving and putting back ---------- */
@@ -64,8 +64,9 @@ object EcoMode {
         val f = "$DIR/s_${t.ns}_${t.key}"
         val fix = t.broken?.let { "case \"\$v\" in $it|$it.0) v=${t.fallback};; esac; " } ?: ""
         // Nothing saved but still at what Eco sets (left over from before this fix): put the default back, once.
-        val heal = t.broken?.let { " elif [ ! -f $DIR/healed ]; then case \"\$(settings get ${t.ns} ${t.key})\" in $it|$it.0) settings put ${t.ns} ${t.key} ${t.fallback};; esac" } ?: ""
-        return "if [ -f $f ]; then v=\$(cat $f); $fix${Sh.restore(t.ns, t.key, "\$v")}; rm $f;$heal; fi"
+        val heal = t.broken?.let { "; elif [ ! -f $DIR/healed ]; then case \"\$(settings get ${t.ns} ${t.key})\" in $it|$it.0) settings put ${t.ns} ${t.key} ${t.fallback};; esac" } ?: ""
+        // No ";" straight before [heal]: with no heal that left "rm …;; fi", which the phone's shell rejects.
+        return "if [ -f $f ]; then v=\$(cat $f); $fix${Sh.restore(t.ns, t.key, "\$v")}; rm $f$heal; fi"
     }
 
     private val QUICK = listOf("light_after_inactive_to", "inactive_to", "sensing_to", "locating_to", "motion_inactive_to",
@@ -89,8 +90,12 @@ object EcoMode {
     }
 
     private suspend fun run(enable: Boolean): Toggles.Result = lock.withLock {
-        val e = Store.current.eco
-        val cmd = buildList {
+        Toggles.exec(command(Store.current.eco, enable) + "\ntrue")
+    }
+
+    /** The shell script that applies (or undoes) Eco's settings. Pure, so tests can check it parses. */
+    internal fun command(e: com.pluskey.model.EcoCfg, enable: Boolean): String {
+        return buildList {
             add("mkdir -p $DIR")
             // Saves from before 2.93 (one file for scanning, animations and dark mode): put them back once.
             add("if [ -f $SAVE ]; then read w b a1 a2 a3 n < $SAVE; " +
@@ -122,7 +127,6 @@ object EcoMode {
             // Screen-off measures are only undone here when Eco goes off; otherwise the screen turning on does it.
             if (!enable) add(SCREEN_ON)
         }.joinToString("\n")
-        Toggles.exec(cmd + "\ntrue")
     }
 
     /** Refresh-rate cap while Eco is on; 0 = none. */
@@ -161,13 +165,20 @@ object EcoMode {
         job = FlowEngine.scope.launch {
             // A short grace, so a quick look at the lock screen doesn't trigger anything.
             delay(e.sleepDelaySec.coerceIn(15, 600) * 1000L)
+            // Apps playing music right now, the keyboard and the launcher are kept too.
+            Toggles.setFlag(FLAG_OFF_APPLIED, true)
+            Toggles.exec(screenOffCommand(e, KEEP + playingApps() + systemKeep()))
+        }
+    }
+
+    /** What runs once the screen has been off long enough. Pure, so tests can check it parses. */
+    internal fun screenOffCommand(e: com.pluskey.model.EcoCfg, keepApps: List<String>): String {
             val cmds = buildList {
                 add("mkdir -p $DIR")
                 if (e.clearBackground) add("am kill-all")
                 if (e.restrictBackground) {
                     // Exactly what battery saver does to each app, for the apps not kept: no running in the background.
-                    // Apps playing music right now, the keyboard and the launcher are kept too.
-                    val keep = (KEEP + playingApps() + systemKeep()).joinToString(" ")
+                    val keep = keepApps.joinToString(" ")
                     add("[ -f $DIR/bg ] || { : > $DIR/bg; for p in \$(pm list packages -3 | cut -d: -f2); do " +
                         "case \" $keep \" in *\" \$p \"*) continue;; esac; " +
                         "m=\$(cmd appops get \$p RUN_ANY_IN_BACKGROUND | grep -oE 'allow|ignore|default' | head -1); " +
@@ -177,10 +188,10 @@ object EcoMode {
                 // Forced, not just allowed: straight into deep Doze, whatever the motion sensor says.
                 if (e.deepSleep) add("dumpsys deviceidle force-idle deep")
             }
-            Toggles.setFlag(FLAG_OFF_APPLIED, true)
-            Toggles.exec(cmds.joinToString("; ") + "; true")
-        }
+            return cmds.joinToString("; ") + "; true"
     }
+
+    internal const val SCREEN_ON_FOR_TEST = SCREEN_ON
 
     /** Apps with music or a video playing, so holding apps back never stops what you're listening to. */
     private fun playingApps(): List<String> = runCatching {

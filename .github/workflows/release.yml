@@ -27,6 +27,8 @@ jobs:
           if [ -z "$KEYSTORE_B64" ]; then echo "PK_KEYSTORE_B64 secret is missing"; exit 1; fi
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.p12"
           echo "PK_KEYSTORE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+      - name: Android's shell (mksh), so tests can check the scripts the app runs on the phone
+        run: sudo apt-get install -y -q mksh
       - name: Build and test
         env:
           PK_KEYSTORE_PASSWORD: ${{ secrets.PK_KEYSTORE_PASSWORD }}
