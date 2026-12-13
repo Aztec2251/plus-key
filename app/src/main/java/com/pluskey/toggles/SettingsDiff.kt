@@ -13,6 +13,16 @@ object SettingsDiff {
     /** Printed after a source's output, so a read that got cut off can be told apart from a complete one. */
     const val END = "@@pk_end"
 
+    /**
+     * Keys PlusKey changes by itself as apps switch (refresh rate per app, Gaming mode, 60 Hz for videos)
+     * and the keys the phone's adaptive refresh rate (ADFR) updates when the rate changes.
+     * Leaving PlusKey for the Settings app and coming back moves them exactly like a real setting would.
+     */
+    fun owned(k: Key): Boolean {
+        val n = k.key.lowercase()
+        return k.ns in NAMESPACES && ("refresh_rate" in n || "adfr" in n)
+    }
+
     fun label(ns: String) = when (ns) {
         "global" -> "Settings (global)"
         "system" -> "Settings (system)"
@@ -108,7 +118,7 @@ object SettingsDiff {
 
     fun candidates(base: Map<Key, String>, changed: Map<Key, String>, back: Map<Key, String>, noise: Set<Key>): Found {
         val ok = common(base, changed, back)
-        val all = (base.keys + changed.keys + back.keys).filter { it.ns in ok }
+        val all = (base.keys + changed.keys + back.keys).filter { it.ns in ok && !owned(it) }
         val moved = all.filter { changed[it] != base[it] }
         val quiet = moved.filter { it !in noise }
         val tiers = listOf(

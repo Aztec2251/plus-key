@@ -49,6 +49,18 @@ class SettingsDiffTest {
         assertEquals(SettingsDiff.Match.EXACT, r.match)
     }
 
+    @Test fun ignoresRefreshRateThatPlusKeyChangesPerApp() {
+        val rate = Key("system", "peak_refresh_rate")
+        val dns = Key("global", "private_dns_mode")
+        val adfr = Key("system", "adfr_policy_change")
+        val base = mapOf(rate to "165.0", adfr to "12544", dns to "off")
+        val changed = mapOf(rate to "60.000004", adfr to "12548", dns to "hostname")
+        val back = mapOf(rate to "165.0", adfr to "12544", dns to "off")
+        val r = SettingsDiff.candidates(base, changed, back, emptySet())
+        assertEquals(listOf(dns), r.list.map { it.key })
+        assertEquals(SettingsDiff.Match.EXACT, r.match)
+    }
+
     private fun snap(vararg kv: Pair<String, String>) = kv.associate { Key("global", it.first) to it.second }
 
     @Test fun noiseIsWhateverChangesWhileIdle() {

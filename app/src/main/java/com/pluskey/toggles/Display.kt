@@ -27,6 +27,8 @@ object AppDisplay {
     private var job: Job? = null
 
     fun onApp(pkg: String) {
+        // Find a setting is watching what changes: per-app brightness would look like the user's change.
+        if (com.pluskey.ui.Finder.open) return
         // Refresh rate per app now lives in RefreshRate (OnePlus setting); this handles brightness.
         val rule = Store.current.appDisplay[pkg]?.takeIf { it.brightness >= 0 }
         if (rule == null && applied == null) return

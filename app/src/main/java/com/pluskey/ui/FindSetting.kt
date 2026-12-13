@@ -52,7 +52,7 @@ import kotlinx.coroutines.launch
  * The Find a setting wizard's state. Kept outside the screen: the user leaves PlusKey for the Settings app
  * between steps, and nothing should be lost if the page is rebuilt meanwhile.
  */
-private object Finder {
+internal object Finder {
     enum class Step(val n: Int) { INTRO(0), NOISE(1), CHANGE(2), BACK(3), OPTIONS(4), RESULTS(5) }
 
     class Found(val key: Key) {
@@ -146,7 +146,7 @@ private object Finder {
             when (step) {
                 Step.CHANGE -> {
                     val ok = SettingsDiff.common(base, s)
-                    val moved = (s.keys + base.keys).count { it.ns in ok && s[it] != base[it] }
+                    val moved = (s.keys + base.keys).count { it.ns in ok && !SettingsDiff.owned(it) && s[it] != base[it] }
                     if (moved == 0) message = "Nothing changed yet. Change the setting, then come back."
                     else { changed = s; step = Step.BACK; report += " $moved changed when you changed it." }
                 }
@@ -154,7 +154,7 @@ private object Finder {
                     val r = SettingsDiff.candidates(base, changed, s, noise)
                     match = r.match
                     val ok = SettingsDiff.common(base, s)
-                    val back = (s.keys + base.keys).count { it.ns in ok && s[it] != changed[it] }
+                    val back = (s.keys + base.keys).count { it.ns in ok && !SettingsDiff.owned(it) && s[it] != changed[it] }
                     report += " $back changed when you changed it back."
                     found.clear()
                     // Settings first: they're the likeliest, and a long list of one-way changes is mostly counters.
