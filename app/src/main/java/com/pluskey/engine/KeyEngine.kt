@@ -122,13 +122,11 @@ class KeyEngine(private val host: Host) {
             s.finishTask?.let(handler::removeCallbacks)
             s.finishTask = null
             val task = Runnable {
-                if (s.pressed && plus && s.clicks == 0 && s.eggLongs >= 1) {
-                    // A second hold right after a first: hold its action until we see whether a short press follows.
-                    flushEgg(s)
-                    s.longFired = true; s.eggHeld = true
-                } else if (s.pressed) {
+                if (s.pressed) {
+                    // Holds fire straight away, even the second of the Easter egg's hold, hold, press (the egg just
+                    // plays on top). Counted as negative until let go: -1 = first hold, -2 = second in a row.
                     s.longFired = true
-                    s.eggLongs = if (s.clicks == 0) -1 else 0 // -1: a plain hold, counted when it lets go
+                    s.eggLongs = if (s.clicks != 0) 0 else if (s.eggLongs >= 1) -(s.eggLongs + 1) else -1
                     // A press, release, then press-and-hold is its own gesture when something uses it.
                     val g = if (s.clicks >= 1 && Gesture.PRESS_HOLD in wanted(key)) Gesture.PRESS_HOLD else Gesture.HOLD
                     s.clicks = 0
@@ -145,14 +143,7 @@ class KeyEngine(private val host: Host) {
             val plus = key.id == Store.current.plusKeyId
             if (s.longFired) {
                 s.longFired = false
-                if (s.eggHeld) {
-                    s.eggHeld = false
-                    s.eggLongs = 2
-                    val wasConsumed = s.consumed
-                    val held = Runnable { s.eggPending = null; s.eggLongs = 0; fire(key, Gesture.HOLD, wasConsumed) }
-                    s.eggPending = held
-                    handler.postDelayed(held, eggGap + key.longPressMs)
-                } else s.eggLongs = if (s.eggLongs == -1) 1 else 0
+                s.eggLongs = if (s.eggLongs < 0) -s.eggLongs else 0
                 s.lastUp = now()
                 return
             }
@@ -191,9 +182,17 @@ class KeyEngine(private val host: Host) {
             s.downAt = android.os.SystemClock.uptimeMillis()
             s.finishTask?.let(handler::removeCallbacks); s.finishTask = null
             if (key.id == Store.current.plusKeyId && (consumed || wanted(key).isNotEmpty())) host.plusLight(true)
-            // A light tick once the press counts as long, so patterns can be felt.
+            s.longFired = false
             val task = Runnable {
-                if (s.pressed) com.pluskey.service.KeyService.instance?.let {
+                if (!s.pressed) return@Runnable
+                val seq = s.seq + "L"
+                if (wantedCodes(key).none { it.length > seq.length && it.startsWith(seq) } || seq.length >= com.pluskey.model.PressCode.MAX) {
+                    // Nothing longer starts this way: act now, while still held, instead of waiting for the release.
+                    s.longFired = true
+                    s.seq = ""
+                    if (seq != "SSS" || key.tripleEnabled) fireCode(key, seq, s.consumed)
+                } else com.pluskey.service.KeyService.instance?.let {
+                    // A longer pattern might follow: a light tick so the long press can be felt.
                     com.pluskey.service.Haptics.event(it, com.pluskey.service.Haptics.Event.KEY, com.pluskey.model.HapticStyle.TICK)
                 }
             }
@@ -213,15 +212,9 @@ class KeyEngine(private val host: Host) {
             flushEgg(s)
             s.eggLongs = if (!long) 0 else if (soon && s.eggLongs >= 1) s.eggLongs + 1 else 1
             s.lastUp = now()
-            if (s.eggLongs >= 2) {
-                // Hold this press back until we see whether a short press follows.
-                val wasConsumed = s.consumed
-                val r = Runnable { s.eggPending = null; s.eggLongs = 0; patternRelease(key, s, true, wasConsumed) }
-                s.eggPending = r
-                handler.postDelayed(r, eggGap + key.longPressMs)
-                return
-            }
         }
+        // Already acted on while held.
+        if (s.longFired) { s.longFired = false; return }
         patternRelease(key, s, long, s.consumed)
     }
 
