@@ -231,8 +231,8 @@ fun AppManagerScreen(tick: Int) {
             (q.isEmpty() || a.label.contains(q, true) || a.pkg.contains(q, true)) &&
                 when (kind) {
                     Kind.ALL -> true
-                    Kind.SYSTEM -> a.system && a.state != State.UNINSTALLED
-                    Kind.DOWNLOADED -> !a.system && a.state != State.UNINSTALLED
+                    Kind.SYSTEM -> a.systemLike && a.state != State.UNINSTALLED
+                    Kind.DOWNLOADED -> !a.systemLike && a.state != State.UNINSTALLED
                     Kind.OFF -> a.state == State.DISABLED || a.state == State.FROZEN
                     Kind.UNINSTALLED -> a.state == State.UNINSTALLED
                 } &&
@@ -402,7 +402,7 @@ private fun AppRow(a: App, e: Uad.Entry?, expanded: Boolean, queued: Op?, onOpen
                 } else Text(if (expanded) "▴" else "▾", color = muted)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Tag(if (a.system) "System" else "Downloaded", muted)
+                Tag(if (a.system) "System" else if (a.service) "System service" else "Downloaded", muted)
                 if (a.state != State.ENABLED) Tag(a.state.label, if (a.state == State.UNINSTALLED) MaterialTheme.colorScheme.error else Color(0xFFF2C94C))
                 Tag(e?.level?.label ?: "Not listed", levelColor(e?.level))
                 if (locked) Tag("Locked", MaterialTheme.colorScheme.primary)

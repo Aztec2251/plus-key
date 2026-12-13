@@ -36,7 +36,15 @@ object AppManager {
         val state: State,
         val lastUsed: Long,
         val foregroundMs: Long,
-    )
+        /**
+         * Installed from the store but with nothing to open: parts of Android that Google Play puts on the phone by
+         * itself (SafetyCore, Key Verifier…). Listed with the system apps, though uninstalling still removes them fully.
+         */
+        val service: Boolean = false,
+    ) {
+        /** Belongs under "System": built in, or a background part of Android. */
+        val systemLike get() = system || service
+    }
 
     // ---------- pure parts (unit tested) ----------
 
@@ -135,15 +143,25 @@ object AppManager {
         }
         val suspended = infos.values.filter { it.flags and ApplicationInfo.FLAG_SUSPENDED != 0 }.map { it.packageName }.toSet()
         val use = AppUsage.usage(ctx)
+        @Suppress("DEPRECATION")
+        val launchable = runCatching {
+            pm.queryIntentActivities(
+                android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER),
+                PackageManager.MATCH_DISABLED_COMPONENTS or PackageManager.MATCH_UNINSTALLED_PACKAGES,
+            ).map { it.activityInfo.packageName }.toSet()
+        }.getOrDefault(emptySet())
         val apps = all.map { pkg ->
             val info = infos[pkg]
+            val state = stateOf(pkg, installed, disabled, suspended)
             App(
                 pkg = pkg,
                 label = info?.let { runCatching { it.loadLabel(pm).toString() }.getOrNull() }?.takeIf { it.isNotBlank() } ?: pkg,
                 system = info?.let { it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0 } ?: true,
-                state = stateOf(pkg, installed, disabled, suspended),
+                state = state,
                 lastUsed = use[pkg]?.lastUsed ?: 0,
                 foregroundMs = use[pkg]?.foregroundMs ?: 0,
+                // Only judged for apps that are on and working: a disabled or frozen app can hide its icon too.
+                service = state == State.ENABLED && launchable.isNotEmpty() && pkg !in launchable,
             )
         }
         cache = apps

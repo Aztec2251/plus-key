@@ -108,3 +108,14 @@ class AppManagerTest {
         assertNull(Uad.parseCommitDate("{\"message\":\"rate limited\"}"))
     }
 }
+
+class AppKindTest {
+    @Test fun storeInstalledServicesCountAsSystem() {
+        val svc = com.pluskey.apps.AppManager.App("com.google.android.safetycore", "SafetyCore", false,
+            com.pluskey.apps.AppManager.State.ENABLED, 0, 0, service = true)
+        org.junit.Assert.assertTrue(svc.systemLike)
+        org.junit.Assert.assertFalse(svc.system)
+        val game = svc.copy(pkg = "com.game", service = false)
+        org.junit.Assert.assertFalse(game.systemLike)
+    }
+}
