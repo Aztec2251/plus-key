@@ -118,6 +118,7 @@ object SearchIndex {
         s("Terminal", "shell command adb run", Page.TERMINAL),
         s("Saved scripts", "script command save", Page.TERMINAL, detail = "scripts"),
         s("App management", "uninstall disable freeze debloat bloatware remove apps reinstall", Page.APPS),
+        s("Universal Debloat List", "uad ng debloat list refresh download app management", Page.SETTINGS, "App management"),
     )
 
     /** Everything searchable right now: the settings above plus your own toggles, flows, remaps, scripts and apps. */
@@ -199,7 +200,7 @@ fun SearchOverlay(onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true,
                     leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) },
-                    placeholder = { Text("Search settings, toggles, flows, apps…") })
+                    placeholder = { Text("Search PlusKey", maxLines = 1, overflow = TextOverflow.Ellipsis) })
                 TextButton(onClose) { Text("Close") }
             }
             Spacer(Modifier.height(8.dp))

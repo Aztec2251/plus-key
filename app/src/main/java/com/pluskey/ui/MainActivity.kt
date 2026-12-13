@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
         Setup.enableAccessibilityDirect(this) // silently re-enable if we hold the permission
         resumeTick.intValue++
         com.pluskey.Updater.autoCheck(this)
+        com.pluskey.apps.Uad.autoRefresh(this)
     }
 }
 
@@ -194,6 +195,7 @@ private fun Screen(tick: Int) {
                     ShizukuCard()
                     WatchdogCard()
                     UpdateCard()
+                    AppManagementCard()
                     WidgetCard()
                     GamingCard()
                     AppDisplayCard()

@@ -148,31 +148,18 @@ fun AppManagerScreen(tick: Int) {
     }
     var accepted by remember { mutableStateOf(prefs(ctx).getBoolean("accepted", false)) }
     var askConsent by remember { mutableStateOf(!accepted) }
-    var listError by remember { mutableStateOf<String?>(null) }
-    var downloading by remember { mutableStateOf(false) }
-    var uadTick by remember { mutableIntStateOf(0) }
-
-    fun downloadList() {
-        if (downloading) return
-        downloading = true
-        listError = null
-        scope.launch {
-            listError = Uad.download(ctx)
-            downloading = false
-            uadTick++
-        }
-    }
 
     if (askConsent) DisclaimerDialog(
         onConfirm = {
             prefs(ctx).edit().putBoolean("accepted", true).apply()
             accepted = true; askConsent = false
-            downloadList()
+            Uad.refresh(ctx)
         },
         onDismiss = { askConsent = false },
     )
 
-    Text("Uninstall, disable or freeze apps, including ones that came with the phone. Pick changes, review them, then apply.",
+    Text("Uninstall, disable or freeze apps, including ones that came with the phone. Pick changes, review them, then apply. " +
+        "Advice comes from UAD-ng's Universal Debloat List (Settings → App management).",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     if (!accepted) {
@@ -191,7 +178,7 @@ fun AppManagerScreen(tick: Int) {
         loading = true
         if (shizuku == ShizukuState.READY) AppUsage.grantUsageAccess(ctx)
         usageOk = AppUsage.hasUsageAccess(ctx)
-        if (!Uad.loadCached(ctx) && !Uad.downloaded(ctx) && !downloading && listError == null) downloadList()
+        if (!Uad.loadCached(ctx) && !Uad.downloaded(ctx) && Uad.error == null) Uad.refresh(ctx)
         apps = runCatching { AppManager.load(ctx) }.getOrDefault(apps)
         loading = false
     }
@@ -202,25 +189,13 @@ fun AppManagerScreen(tick: Int) {
     else if (!usageOk) Text("Couldn't get usage access, so last used and screen time are missing.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
 
-    // ---- the list ----
-    IconSection(com.pluskey.R.drawable.ic_t_shield, "Universal Debloat List") {
-        val uad = remember(uadTick, downloading) { Uad.entries }
-        Text("Descriptions and removal levels come from the Universal Debloater Alliance's UAD-ng project, with thanks.",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        val date = remember(uadTick) { Uad.listDate(ctx) }
-        val fetched = remember(uadTick) { Uad.fetchedAt(ctx) }
-        Text(when {
-            downloading -> "Downloading…"
-            uad.isEmpty() -> "Not downloaded yet"
-            else -> "${uad.size} packages · " + (if (date > 0) "list updated ${day(date)}" else "list date unknown") +
-                (if (fetched > 0) " · downloaded ${day(fetched)}" else "")
-        }, style = MaterialTheme.typography.bodyMedium)
-        listError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        if (downloading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ downloadList() }, Modifier.weight(1f), enabled = !downloading) { Text("Refresh list") }
-            TextButton({ openLink(ctx, Uad.PROJECT) }) { Text("UAD-ng on GitHub") }
-        }
+    // The list only shows here when something's wrong with it; it's managed in Settings.
+    if (Uad.busy && Uad.entries.isEmpty()) Text("Downloading the Universal Debloat List…",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    else if (Uad.entries.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(Uad.error ?: "The Universal Debloat List isn't downloaded yet.", Modifier.weight(1f),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        TextButton({ Uad.refresh(ctx) }) { Text("Retry") }
     }
 
     // ---- filters ----
@@ -241,12 +216,14 @@ fun AppManagerScreen(tick: Int) {
     }
 
     OutlinedTextField(query, { query = it; shown = PAGE }, Modifier.fillMaxWidth(), singleLine = true,
-        placeholder = { Text("Search apps or package names") })
-    ChipRow { AppManager.Sort.entries.forEach { s -> FilterChip(sort == s, { sort = s; shown = PAGE }, { Text(s.label) }) } }
-    ChipRow { Kind.entries.forEach { k -> FilterChip(kind == k, { kind = k; shown = PAGE }, { Text(k.label) }) } }
-    ChipRow { LevelFilter.entries.forEach { l -> FilterChip(level == l, { level = l; shown = PAGE }, { Text(l.label) }) } }
+        placeholder = { Text("Search apps or packages", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Pick(sort.label, AppManager.Sort.entries, { it.label }, Modifier.weight(1f)) { sort = it; shown = PAGE }
+        Pick(if (kind == Kind.ALL) "All apps" else kind.label, Kind.entries, { it.label }, Modifier.weight(1f)) { kind = it; shown = PAGE }
+        Pick(level.label, LevelFilter.entries, { it.label }, Modifier.weight(1f)) { level = it; shown = PAGE }
+    }
 
-    val uad = remember(uadTick, downloading, apps) { Uad.entries }
+    val uad = remember(Uad.version, apps) { Uad.entries }
     val filtered = remember(apps, uad, query, sort, kind, level) {
         val q = query.trim()
         AppManager.sort(apps.filter { a ->
@@ -303,9 +280,58 @@ fun AppManagerScreen(tick: Int) {
 
 private const val PAGE = 40
 
+/** A drop-down filter: shows the current choice, tap to pick another. */
 @Composable
-private fun ChipRow(content: @Composable () -> Unit) {
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) { content() }
+private fun <T> Pick(current: String, options: List<T>, label: (T) -> String, modifier: Modifier, onPick: (T) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        OutlinedButton({ open = true }, Modifier.fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(current, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                style = MaterialTheme.typography.labelLarge)
+            Text(" ▾", style = MaterialTheme.typography.labelLarge)
+        }
+        androidx.compose.material3.DropdownMenu(open, { open = false }) {
+            options.forEach { o ->
+                val l = label(o)
+                androidx.compose.material3.DropdownMenuItem({ Text(if (l == current) "✓  $l" else l) }, { open = false; onPick(o) })
+            }
+        }
+    }
+}
+
+/** Settings → App management: the Universal Debloat List, and refreshing it by hand. */
+@Composable
+fun AppManagementCard() {
+    if (!com.pluskey.Features.appManagement) return
+    val ctx = LocalContext.current
+    LaunchedEffect(Unit) { Uad.loadCached(ctx) }
+    IconSection(com.pluskey.R.drawable.ic_t_apps, "App management") {
+        if (!Uad.accepted(ctx)) {
+            Text("Open App management from the menu to get started.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@IconSection
+        }
+        val v = Uad.version
+        val n = remember(v) { Uad.entries.size }
+        val date = remember(v) { Uad.listDate(ctx) }
+        val fetched = remember(v) { Uad.fetchedAt(ctx) }
+        Text("The Universal Debloat List from the Universal Debloater Alliance's UAD-ng project, with thanks. " +
+            "It refreshes by itself when you open PlusKey.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(when {
+            Uad.busy -> "Downloading…"
+            n == 0 -> "Not downloaded yet"
+            else -> "$n packages · " + (if (date > 0) "list updated ${day(date)}" else "list date unknown") +
+                (if (fetched > 0) " · checked ${day(fetched)}" else "")
+        }, style = MaterialTheme.typography.bodyMedium)
+        Uad.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton({ Uad.refresh(ctx) }, enabled = !Uad.busy) { Text("Refresh now") }
+            Spacer(Modifier.width(8.dp))
+            TextButton({ openLink(ctx, Uad.PROJECT) }) { Text("UAD-ng on GitHub") }
+        }
+    }
 }
 
 private fun day(t: Long): String = java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(t))

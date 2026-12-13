@@ -2,7 +2,10 @@ package com.pluskey.apps
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -67,6 +70,43 @@ object Uad {
 
     private fun JsonObject.str(k: String) = runCatching { this[k]?.jsonPrimitive?.content }.getOrNull()
 
+    // ---------- refreshing ----------
+
+    /** A download is running. */
+    var busy by androidx.compose.runtime.mutableStateOf(false)
+        private set
+    /** The last download's error, if it failed. */
+    var error by androidx.compose.runtime.mutableStateOf<String?>(null)
+        private set
+    /** Bumped when the list changes, so screens re-read it. */
+    var version by androidx.compose.runtime.mutableIntStateOf(0)
+        private set
+
+    /** The user agreed to App management's disclaimer (which covers downloading this list). */
+    fun accepted(ctx: Context) = ctx.getSharedPreferences("app_manager", Context.MODE_PRIVATE).getBoolean("accepted", false)
+
+    /** Downloads the list in the background (only after the user agreed to it). */
+    fun refresh(ctx: Context) {
+        if (busy || !accepted(ctx)) return
+        busy = true
+        val app = ctx.applicationContext
+        com.pluskey.flow.FlowEngine.scope.launch {
+            error = download(app)
+            busy = false
+            version++
+        }
+    }
+
+    /** At most once an hour, so opening PlusKey often doesn't keep downloading 1.6 MB. */
+    private const val AUTO_MS = 3_600_000L
+
+    /** Opening PlusKey keeps the list current. */
+    fun autoRefresh(ctx: Context) {
+        if (!com.pluskey.Features.appManagement || !accepted(ctx)) return
+        if (System.currentTimeMillis() - fetchedAt(ctx) < AUTO_MS && downloaded(ctx)) return
+        refresh(ctx)
+    }
+
     // ---------- storage ----------
 
     @Volatile var entries: Map<String, Entry> = emptyMap()
@@ -86,7 +126,7 @@ object Uad {
         if (entries.isNotEmpty()) return@withContext true
         val f = file(ctx).takeIf { it.isFile } ?: return@withContext false
         val parsed = parse(runCatching { f.readText() }.getOrDefault(""))
-        if (parsed.isNotEmpty()) entries = parsed
+        if (parsed.isNotEmpty()) { entries = parsed; version++ }
         parsed.isNotEmpty()
     }
 
