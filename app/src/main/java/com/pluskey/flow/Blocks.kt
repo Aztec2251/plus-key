@@ -270,7 +270,7 @@ object Blocks {
             desc = "Fires when an Android setting changes. {value} holds the new value.",
             match = { b, d -> b.p["ns"].orEmpty().ifEmpty { "system" } == d["ns"] && b.p["key"]?.trim() == d["key"] &&
                 (b.p["value"].isNullOrBlank() || b.p["value"]!!.trim() == d["value"]) })
-        trig("t_toggle", "PlusKey toggle switched", Cat.SETTINGS,
+        trig("t_toggle", "Remapt toggle switched", Cat.SETTINGS,
             Param("toggle", "Toggle", PT.TOGGLE), choice("state", "When it turns", "any" to "Either way", "on" to "On", "off" to "Off"),
             desc = "One of your toggles changed (from the app, a tile or a flow).",
             match = { b, d -> b.p["toggle"] == d["toggle"] && stateMatch(b, d) })
@@ -299,7 +299,7 @@ object Blocks {
             desc = "settings put … through Shizuku") { b ->
             sh("settings put ${raw(b, "ns")} ${q(s(b, "key").trim())} ${q(s(b, "value"))}")
         }
-        act("a_toggle", "Set a PlusKey toggle", Cat.SETTINGS, Param("toggle", "Toggle", PT.TOGGLE),
+        act("a_toggle", "Set a Remapt toggle", Cat.SETTINGS, Param("toggle", "Toggle", PT.TOGGLE),
             choice("state", "Action", *SWITCH, "value" to "Set option"), text("value", "Option (for Set option)")) { b ->
             val t = toggle(b)
             val r = when (raw(b, "state")) {
@@ -387,7 +387,7 @@ object Blocks {
             }
         }
 
-        act("a_notify", "Show a notification", Cat.MESSAGING, text("title", "Title", "PlusKey"), text("text", "Text"),
+        act("a_notify", "Show a notification", Cat.MESSAGING, text("title", "Title", "Remapt"), text("text", "Text"),
             bool("silent", "Silent"), permission = if (android.os.Build.VERSION.SDK_INT >= 33) Manifest.permission.POST_NOTIFICATIONS else null) { b ->
             val nm = ctx.getSystemService(NotificationManager::class.java)
             val silent = flag(b, "silent")
@@ -526,7 +526,7 @@ object Blocks {
             num("strength", "Strength %", "80"), num("ms", "Length ms (Buzz)", "200")) { b ->
             Haptics.play(ctx, HapticStyle.valueOf(raw(b, "style")), i(b, "strength"), i(b, "ms"))
         }
-        act("a_key_action", "PlusKey action", Cat.GENERAL, Param("action", "Action", PT.ACTION),
+        act("a_key_action", "Remapt action", Cat.GENERAL, Param("action", "Action", PT.ACTION),
             desc = "Anything a Plus Key press can do: smart play / pause, Spotify, flashlight…") { b ->
             svc.run(decodeAction(raw(b, "action")) ?: throw Fail("pick an action"))
         }
@@ -567,11 +567,11 @@ object Blocks {
         act("f_stop", "Stop this flow", Cat.FLOW) { throw StopFlow() }
 
         // =========================== FILES ===========================
-        act("a_file_write", "Write a file", Cat.FILES, text("path", "File", "/sdcard/Download/pluskey.txt"), code("text", "Text"),
+        act("a_file_write", "Write a file", Cat.FILES, text("path", "File", "/sdcard/Download/remapt.txt"), code("text", "Text"),
             bool("append", "Add to the end instead of replacing")) { b ->
             sh("printf '%s\\n' ${q(s(b, "text"))} ${if (flag(b, "append")) ">>" else ">"} ${q(s(b, "path").trim())}")
         }
-        act("a_file_read", "Read a file", Cat.FILES, text("path", "File", "/sdcard/Download/pluskey.txt"), saveTo("file")) { b ->
+        act("a_file_read", "Read a file", Cat.FILES, text("path", "File", "/sdcard/Download/remapt.txt"), saveTo("file")) { b ->
             val r = sh("cat ${q(s(b, "path").trim())}")
             if (!r.ok) throw Fail(r.output)
             set(s(b, "var"), r.output)
@@ -584,7 +584,7 @@ object Blocks {
         act("a_file_copy", "Copy or move a file", Cat.FILES, text("from", "From"), text("to", "To"), bool("move", "Move instead of copy")) { b ->
             sh("${if (flag(b, "move")) "mv" else "cp -r"} ${q(s(b, "from").trim())} ${q(s(b, "to").trim())}")
         }
-        act("a_mkdir", "Make a folder", Cat.FILES, text("path", "Folder", "/sdcard/Download/PlusKey")) { b -> sh("mkdir -p ${q(s(b, "path").trim())}") }
+        act("a_mkdir", "Make a folder", Cat.FILES, text("path", "Folder", "/sdcard/Download/Remapt")) { b -> sh("mkdir -p ${q(s(b, "path").trim())}") }
         act("a_list", "List a folder", Cat.FILES, text("path", "Folder", "/sdcard/Download"), saveTo("files")) { b ->
             set(s(b, "var"), sh("ls -1 ${q(s(b, "path").trim())}").output)
         }
@@ -642,7 +642,7 @@ object Blocks {
         }
         cond("c_text_on_screen", "Text on screen", Cat.CONTENT, text("text", "Text")) { b -> findText(s(b, "text")) != null }
         act("a_clipboard", "Copy to clipboard", Cat.CONTENT, text("text", "Text")) { b ->
-            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("PlusKey", s(b, "text")))
+            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Remapt", s(b, "text")))
         }
         act("a_open_url", "Open a link", Cat.CONTENT, text("url", "Link", "https://")) { b ->
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(s(b, "url").trim())))

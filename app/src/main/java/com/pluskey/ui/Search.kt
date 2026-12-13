@@ -201,7 +201,7 @@ fun SearchOverlay(onClose: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(focus), singleLine = true,
                     leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp)) },
-                    placeholder = { Text("Search PlusKey", maxLines = 1, overflow = TextOverflow.Ellipsis) })
+                    placeholder = { Text("Search Remapt", maxLines = 1, overflow = TextOverflow.Ellipsis) })
                 TextButton(onClose) { Text("Close") }
             }
             Spacer(Modifier.height(8.dp))

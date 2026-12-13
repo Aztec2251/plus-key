@@ -13,7 +13,7 @@ object CrashLog {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
                 file(app).writeText(
-                    "PlusKey ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · " +
+                    "Remapt ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · " +
                         "${android.os.Build.MODEL}\n${java.util.Date()}\nThread: ${t.name}\n\n${e.stackTraceToString()}"
                 )
             }

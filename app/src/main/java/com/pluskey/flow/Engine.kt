@@ -48,7 +48,7 @@ object FlowEngine {
 
     val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
-            CoroutineExceptionHandler { _, e -> Log.w("PlusKey", "flow failed", e) },
+            CoroutineExceptionHandler { _, e -> Log.w("Remapt", "flow failed", e) },
     )
 
     private val jobs = HashMap<String, MutableList<Job>>()

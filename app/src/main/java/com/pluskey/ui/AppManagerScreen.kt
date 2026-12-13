@@ -249,7 +249,7 @@ fun AppManagerScreen(tick: Int) {
         if (loading) LinearProgressIndicator(Modifier.width(80.dp))
     }
     if (kind == Kind.UNINSTALLED) Text("Apps removed for you whose install file is still on the phone. Reinstall puts one back. " +
-        "This reads the phone itself, so it works even after PlusKey is reinstalled.",
+        "This reads the phone itself, so it works even after Remapt is reinstalled.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
     var risky by remember { mutableStateOf<Pair<App, Op>?>(null) }
@@ -317,7 +317,7 @@ fun AppManagementCard() {
         val date = remember(v) { Uad.listDate(ctx) }
         val fetched = remember(v) { Uad.fetchedAt(ctx) }
         Text("The Universal Debloat List from the Universal Debloater Alliance's UAD-ng project, with thanks. " +
-            "It refreshes by itself when you open PlusKey.",
+            "It refreshes by itself when you open Remapt.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(when {
             Uad.busy -> "Downloading…"
@@ -415,7 +415,7 @@ private fun AppRow(a: App, e: Uad.Entry?, expanded: Boolean, queued: Op?, onOpen
             else Text("Not in the Universal Debloat List, so there's no advice for this one.", style = MaterialTheme.typography.bodySmall, color = muted)
             e?.level?.let { Text("${it.label}: ${it.about}", style = MaterialTheme.typography.bodySmall, color = levelColor(it)) }
             if (locked) {
-                Text("PlusKey never changes itself or Shizuku: it needs them to undo anything.",
+                Text("Remapt never changes itself or Shizuku: it needs them to undo anything.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 return@Column
             }
@@ -447,7 +447,7 @@ private fun DisclaimerDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("App management can uninstall, disable and freeze apps, including ones that came with your phone. " +
                     "Removing the wrong app can break features or stop the phone from working properly.")
-                Text("• PlusKey and its developer are not liable for any damage or problems that result from using it.")
+                Text("• Remapt and its developer are not liable for any damage or problems that result from using it.")
                 Text("• You are responsible for anything you remove, disable or freeze.")
                 Text("• Confirming downloads the Universal Debloat List from the Universal Debloater Alliance's UAD-ng project " +
                     "on GitHub. It says what each app is and how safe it is to remove. Thanks to the UAD-ng team for making it.")
@@ -474,7 +474,7 @@ private fun RiskDialog(a: App, op: Op, level: Uad.Level?, onConfirm: () -> Unit,
                 Text("${a.label} is marked ${level?.label ?: "risky"} in the Universal Debloat List: ${level?.about?.lowercase() ?: ""}.")
                 Text("If you ${op.label.lowercase()} it, your phone may break: features can stop working, it can get stuck while starting, " +
                     "and it may need a factory reset.")
-                Text("PlusKey and its developer are not liable for any damage, and we do not recommend doing this.",
+                Text("Remapt and its developer are not liable for any damage, and we do not recommend doing this.",
                     fontWeight = FontWeight.SemiBold)
                 Row(Modifier.fillMaxWidth().clickable { accept = !accept }, verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(accept, { accept = it })
@@ -528,7 +528,7 @@ fun AppReviewBar(modifier: Modifier = Modifier) {
     if (sure) AlertDialog(
         onDismissRequest = { sure = false },
         title = { Text("Are you sure?") },
-        text = { Text("PlusKey will now ${if (n == 1) "make this change" else "make these $n changes"}, one app at a time. " +
+        text = { Text("Remapt will now ${if (n == 1) "make this change" else "make these $n changes"}, one app at a time. " +
             "You are responsible for what they do to your phone.") },
         confirmButton = { TextButton({ sure = false; showRun = true; AppQueue.start(ctx) }) { Text("Yes, apply") } },
         dismissButton = { TextButton({ sure = false }) { Text("Cancel") } },

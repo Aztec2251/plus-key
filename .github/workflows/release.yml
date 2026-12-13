@@ -57,8 +57,8 @@ jobs:
             NOTES="release-notes/${TAG#v}.md"
             if [ -f "$NOTES" ]; then N=(--notes-file "$NOTES"); else N=(--generate-notes); fi
             # Made as a draft first so apps never see it half uploaded. The update copy goes up first:
-            # PlusKey 2.96 takes the first APK it finds.
-            gh release create "$TAG" PlusKey-update.apk --draft --title "PlusKey ${TAG#v}" "${N[@]}" --target "$GITHUB_SHA"
+            # Remapt 2.96 takes the first APK it finds.
+            gh release create "$TAG" PlusKey-update.apk --draft --title "Remapt ${TAG#v}" "${N[@]}" --target "$GITHUB_SHA"
             gh release upload "$TAG" PlusKey.apk
             gh release edit "$TAG" --draft=false --latest
           fi

@@ -14,9 +14,9 @@ object SettingsDiff {
     const val END = "@@pk_end"
 
     /**
-     * Keys PlusKey changes by itself as apps switch (refresh rate per app, Gaming mode, 60 Hz for videos)
+     * Keys Remapt changes by itself as apps switch (refresh rate per app, Gaming mode, 60 Hz for videos)
      * and the keys the phone's adaptive refresh rate (ADFR) updates when the rate changes.
-     * Leaving PlusKey for the Settings app and coming back moves them exactly like a real setting would.
+     * Leaving Remapt for the Settings app and coming back moves them exactly like a real setting would.
      */
     fun owned(k: Key): Boolean {
         val n = k.key.lowercase()
@@ -140,7 +140,7 @@ object SettingsDiff {
     enum class Match {
         /** Changed with the user and went back exactly. */
         EXACT,
-        /** The same, but it also moved while PlusKey was learning what changes by itself. */
+        /** The same, but it also moved while Remapt was learning what changes by itself. */
         EXACT_NOISY,
         /** Changed both times, but didn't land exactly where it started. */
         CLOSE,
@@ -154,7 +154,7 @@ object SettingsDiff {
         val exact get() = match == Match.EXACT
     }
 
-    /** Keys that really changed from [a] to [b]: not ones that change by themselves, PlusKey's own, or clocks. */
+    /** Keys that really changed from [a] to [b]: not ones that change by themselves, Remapt's own, or clocks. */
     fun changedKeys(a: Map<Key, String>, b: Map<Key, String>, noise: Set<Key>): List<Key> {
         val ok = common(a, b)
         return (a.keys + b.keys).filter {
@@ -164,7 +164,7 @@ object SettingsDiff {
 
     /**
      * Properties Android keeps for itself: the system and the phone maker set these to report what's going on, and a
-     * shell isn't allowed to change them, so a toggle made from one would do nothing. Judged by name only: PlusKey
+     * shell isn't allowed to change them, so a toggle made from one would do nothing. Judged by name only: Remapt
      * never writes anything to find out.
      */
     private val reservedProps = listOf("ro.", "sys.", "init.", "vendor.", "dev.", "ctl.", "service.", "bootreceiver.",

@@ -20,7 +20,7 @@ import java.util.concurrent.Executors
  *
  * The service keeps a rate for each package and applies it by itself whenever that package's windows are
  * on screen, so no settings have to be rewritten on every app switch, and it accepts 165 Hz. It's the
- * same vendor call games use to ask for their rate, and it needs no special permission. PlusKey sends one
+ * same vendor call games use to ask for their rate, and it needs no special permission. Remapt sends one
  * vote when the app in front changes (seen by the accessibility service), so the switch is immediate.
  *
  * Votes are cleared at reboot; since a vote is sent on every app switch, that needs no special handling.
@@ -190,7 +190,7 @@ object RefreshRate {
 
     /**
      * Votes every app ahead of time. The phone keeps each app's rate and applies it as the app's window
-     * appears, so by the time PlusKey hears about the switch the screen is usually already at the right
+     * appears, so by the time Remapt hears about the switch the screen is usually already at the right
      * rate. The app in front is voted last, because the panel follows the newest vote.
      */
     private fun armAll() {
@@ -250,13 +250,13 @@ object RefreshRate {
         ctx.applicationContext.registerReceiver(screenReceiver, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         })
-        // Votes are forgotten at reboot, so arm everything when PlusKey starts.
+        // Votes are forgotten at reboot, so arm everything when Remapt starts.
         armAll()
     }
 
     /**
      * A display-wide vote, held while the phone is locked (so the lock screen isn't stuck at 60 Hz on Standard)
-     * and while the shade is down. It's tied to this app's process: if PlusKey is killed the phone drops it.
+     * and while the shade is down. It's tied to this app's process: if Remapt is killed the phone drops it.
      */
     private fun syncHold() {
         val r = Store.current.refresh

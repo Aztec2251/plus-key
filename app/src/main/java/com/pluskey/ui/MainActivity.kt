@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // The accessibility service skips PlusKey's own windows, so give PlusKey its rate here.
+        // The accessibility service skips Remapt's own windows, so give Remapt its rate here.
         com.pluskey.toggles.RefreshRate.onWindow(packageName, false)
         ShizukuBridge.refresh()
         Setup.enableAccessibilityDirect(this) // silently re-enable if we hold the permission
@@ -385,7 +385,7 @@ private fun SetupCard(tick: Int) {
             else ctx.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let(ctx::startActivity)
         }
         val paused = remember(tick, refresh) { com.pluskey.toggles.A11ySwitch.paused(ctx) }
-        if (!a11y && paused) StatusRow(false, "Button access is off (your PlusKey accessibility toggle)", "Turn on") {
+        if (!a11y && paused) StatusRow(false, "Button access is off (your Remapt accessibility toggle)", "Turn on") {
             scope.launch { com.pluskey.toggles.A11ySwitch.set(ctx, true); refresh++ }
         } else StatusRow(a11y, "Button access (accessibility)", "Open") {
             ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -402,7 +402,7 @@ private fun SetupCard(tick: Int) {
             }
         }
         Text(
-            "Shizuku lets PlusKey read the Plus Key directly (even with the screen off) and switch the rest on for you.",
+            "Shizuku lets Remapt read the Plus Key directly (even with the screen off) and switch the rest on for you.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
@@ -559,7 +559,7 @@ private fun KeyPresses(key: KeyConfig) {
             else "A mapped press does what you chose and the button still does its usual job.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     } else Text("Android never lets apps block this button, so it always does its usual job too; your presses are added on top. " +
-        "(PlusKey reads it through Shizuku.)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        "(Remapt reads it through Shizuku.)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     KeyTiming(key)
 }
 
@@ -691,7 +691,7 @@ fun WidgetCard() {
             val mgr = android.appwidget.AppWidgetManager.getInstance(ctx)
             val ok = mgr.isRequestPinAppWidgetSupported &&
                 mgr.requestPinAppWidget(android.content.ComponentName(ctx, PlusWidget::class.java), null, null)
-            if (!ok) android.widget.Toast.makeText(ctx, "Long-press your home screen → Widgets → PlusKey", android.widget.Toast.LENGTH_LONG).show()
+            if (!ok) android.widget.Toast.makeText(ctx, "Long-press your home screen → Widgets → Remapt", android.widget.Toast.LENGTH_LONG).show()
         }, Modifier.fillMaxWidth()) { Text("Add to home screen") }
     }
 }

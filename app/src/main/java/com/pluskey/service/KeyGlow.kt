@@ -141,7 +141,7 @@ half4 main(float2 xy) {
         if (view == null || held) return
         val ms = Store.current.look.lightOutMs.coerceIn(0, 5000).toLong()
         animateTo(0f, ms) { remove() }
-        // Belt and braces: a faded-out overlay left on screen would still count as PlusKey being on screen
+        // Belt and braces: a faded-out overlay left on screen would still count as Remapt being on screen
         // (to the refresh rate, for one), so it goes even if the fade never finishes.
         safety.removeCallbacks(sweep); safety.postDelayed(sweep, ms + 1500)
     }
@@ -173,7 +173,7 @@ half4 main(float2 xy) {
             PixelFormat.TRANSLUCENT,
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            title = "PlusKey glow"
+            title = "Remapt glow"
         }
         wm.addView(v, lp)
         view = v

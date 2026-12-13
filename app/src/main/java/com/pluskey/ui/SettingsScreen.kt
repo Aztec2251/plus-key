@@ -127,7 +127,7 @@ fun BackupCard() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.Button({
                 val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                export.launch("pluskey-backup-$day.json")
+                export.launch("remapt-backup-$day.json")
             }, Modifier.weight(1f)) { Text("Back up") }
             OutlinedButton({ import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, Modifier.weight(1f)) { Text("Restore") }
         }
@@ -147,7 +147,7 @@ fun BackupCard() {
                         com.pluskey.toggles.Toggles.syncTiles(ctx)
                         com.pluskey.toggles.StatusIcon.refreshAll(ctx)
                         "Restored"
-                    } else "That file isn't a PlusKey backup"
+                    } else "That file isn't a Remapt backup"
                 }) { Text("Restore") }
             },
             dismissButton = { androidx.compose.material3.TextButton({ pendingImport = null }) { Text("Cancel") } },

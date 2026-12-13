@@ -1,4 +1,4 @@
-# PlusKey
+# Remapt
 
 **Make the OnePlus Plus Key (and every other button) do whatever you want — plus automations, battery tools and refresh-rate control, all without root.**
 
@@ -40,7 +40,7 @@ Built for the OnePlus 15 on ColorOS / OxygenOS 16. Most features work on any rec
 
 1. Install **[Shizuku](https://shizuku.rikka.app/)** and start it (via Wireless debugging — Shizuku's own guide walks you through it).
 2. Download **[PlusKey.apk](https://github.com/Aztec2251/plus-key/releases/latest/download/PlusKey.apk)** and install it (allow installing from your browser if asked).
-3. Open PlusKey and tap **Grant** on the Shizuku row.
+3. Open Remapt and tap **Grant** on the Shizuku row.
 4. Tap **Set up everything with Shizuku** — it turns on the accessibility and notification access it needs.
 5. Tap **Detect Plus Key** and press the Plus Key once.
 
@@ -51,7 +51,7 @@ Shizuku has to be started again after each reboot (or set it to start on boot if
 - **Updates:** when you open the app it asks GitHub whether there's a newer release (nothing about you is sent). A pop-up
   sums up what's new, and you choose **Update now**, **Remind me later** or **Don't show again** for that version.
   Turn checking off any time in Settings → Updates.
-- PlusKey changes system settings through Shizuku. Everything it changes (Eco mode, charging, status bar) is put back when you turn the feature off — but it's a hobby project, so use it at your own risk.
+- Remapt changes system settings through Shizuku. Everything it changes (Eco mode, charging, status bar) is put back when you turn the feature off — but it's a hobby project, so use it at your own risk.
 - Not affiliated with OnePlus.
 
 ## Contributing

@@ -187,7 +187,7 @@ internal val actionGroups: List<Pair<String, List<ActionType>>> = listOf(
     "Ringer" to listOf(ActionType.RINGER_CYCLE, ActionType.RINGER_SOUND, ActionType.RINGER_VIBRATE, ActionType.RINGER_SILENT),
     "Screen" to listOf(ActionType.SCREENSHOT, ActionType.LOCK, ActionType.NOTIFICATIONS, ActionType.BACK, ActionType.HOME,
         ActionType.RECENTS, ActionType.TAP, ActionType.SWIPE),
-    "PlusKey" to listOf(ActionType.TOGGLE, ActionType.RUN_FLOW, ActionType.SCRIPT, ActionType.SHELL),
+    "Remapt" to listOf(ActionType.TOGGLE, ActionType.RUN_FLOW, ActionType.SCRIPT, ActionType.SHELL),
 )
 
 fun actionIcon(t: ActionType): Int = when (t) {

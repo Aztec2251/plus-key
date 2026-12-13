@@ -11,7 +11,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 object ScreenDump {
     fun capture(service: AccessibilityService): String {
         val sb = StringBuilder()
-        sb.append("PlusKey screen capture  ${java.util.Date()}\n")
+        sb.append("Remapt screen capture  ${java.util.Date()}\n")
         service.windows.forEach { w ->
             sb.append("\n== window '${w.title}' type=${w.type} layer=${w.layer} active=${w.isActive}\n")
             w.root?.let { dump(it, 1, sb) }
@@ -37,7 +37,7 @@ object ScreenDump {
 
     /** Saves to Download/ via MediaStore (no storage permission needed). Returns the file name. */
     fun save(ctx: Context, text: String): String {
-        val name = "pluskey_screen_${System.currentTimeMillis() / 1000}.txt"
+        val name = "remapt_screen_${System.currentTimeMillis() / 1000}.txt"
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, "text/plain")

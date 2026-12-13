@@ -36,7 +36,7 @@ object Updater {
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     const val PAGE = "https://github.com/$REPO/releases/latest"
     private const val SNOOZE_MS = 24 * 3_600_000L
-    /** PlusKey keeps running in the background, so "on open" means every time the app comes to the front. */
+    /** Remapt keeps running in the background, so "on open" means every time the app comes to the front. */
     private const val RECHECK_MS = 15 * 60_000L
     private var lastAuto = 0L
     private const val ACTION_INSTALLED = "com.pluskey.UPDATE_STATUS"
@@ -162,7 +162,7 @@ object Updater {
 
     fun skipped(ctx: Context) = prefs(ctx).getString("skipped", null)
 
-    /** Android needs "Install unknown apps" allowed for PlusKey before it can install its own update. */
+    /** Android needs "Install unknown apps" allowed for Remapt before it can install its own update. */
     fun canInstall(ctx: Context) = ctx.packageManager.canRequestPackageInstalls()
 
     fun allowInstallIntent(ctx: Context) =
@@ -224,12 +224,12 @@ object Updater {
         val pm = ctx.packageManager
         val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val new = pm.getPackageArchiveInfo(file.path, flags) ?: return "The download isn't a valid app. Try again."
-        if (new.packageName != ctx.packageName) return "The download isn't PlusKey."
+        if (new.packageName != ctx.packageName) return "The download isn't Remapt."
         val mine = certs(pm.getPackageInfo(ctx.packageName, flags).signingInfo?.apkContentsSigners)
         val theirs = certs(new.signingInfo?.apkContentsSigners)
         return if (mine.isNotEmpty() && mine == theirs) null
-        else "This update is signed with a different key than your copy of PlusKey, so Android won't install it over it. " +
-            "Back up your settings (Settings → Backup), uninstall PlusKey and install it from GitHub."
+        else "This update is signed with a different key than your copy of Remapt, so Android won't install it over it. " +
+            "Back up your settings (Settings → Backup), uninstall Remapt and install it from GitHub."
     }
 
     private fun commit(ctx: Context, file: File) {

@@ -96,7 +96,7 @@ class PlusWidget : AppWidgetProvider() {
                     ActionType.RUN_FLOW -> com.pluskey.flow.FlowEngine.startById(a.pkg, manual = true)
                     ActionType.SCRIPT -> Store.current.scripts.firstOrNull { it.id == a.pkg }?.let { Toggles.exec(it.cmd) }
                     else -> com.pluskey.service.KeyService.instance?.run(a)
-                        ?: android.widget.Toast.makeText(ctx, "Turn on PlusKey's button access for this one", android.widget.Toast.LENGTH_SHORT).show()
+                        ?: android.widget.Toast.makeText(ctx, "Turn on Remapt's button access for this one", android.widget.Toast.LENGTH_SHORT).show()
                 }
                 updateAll(ctx)
             } finally { done.finish() }

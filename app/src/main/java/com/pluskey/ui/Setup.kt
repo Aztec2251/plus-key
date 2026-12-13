@@ -26,7 +26,7 @@ object Setup {
 
     /** Turns the accessibility service on by writing the secure setting (no Settings screen). */
     fun enableAccessibilityDirect(ctx: Context): Boolean {
-        // Switched off on purpose with the "PlusKey accessibility" toggle: leave it off.
+        // Switched off on purpose with the "Remapt accessibility" toggle: leave it off.
         if (com.pluskey.toggles.A11ySwitch.paused(ctx)) return false
         if (!canWriteSecure(ctx) || accessibilityOn(ctx)) return accessibilityOn(ctx)
         val cr = ctx.contentResolver

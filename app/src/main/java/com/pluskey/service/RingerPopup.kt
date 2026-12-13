@@ -37,7 +37,7 @@ class RingerPopup(private val ctx: Context) {
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                title = "PlusKey ringer"
+                title = "Remapt ringer"
             }
             if (runCatching { wm.addView(nv, lp) }.isFailure) return
             view = nv
