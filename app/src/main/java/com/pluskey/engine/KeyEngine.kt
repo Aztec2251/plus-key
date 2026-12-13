@@ -42,6 +42,8 @@ class KeyEngine(private val host: Host) {
          *  and the second one's own action, held back until we know whether a short press follows. */
         var eggLongs = 0
         var lastUp = 0L
+        /** A hold during this press ran one of your key maps, so it can't count toward the Easter egg. */
+        var holdActed = false
         var eggHeld = false
         var eggPending: Runnable? = null
     }
@@ -130,7 +132,8 @@ class KeyEngine(private val host: Host) {
                     // A press, release, then press-and-hold is its own gesture when something uses it.
                     val g = if (s.clicks >= 1 && Gesture.PRESS_HOLD in wanted(key)) Gesture.PRESS_HOLD else Gesture.HOLD
                     s.clicks = 0
-                    fire(key, g, s.consumed)
+                    // Something you mapped ran: this hold was yours, not part of the egg.
+                    if (fire(key, g, s.consumed)) s.eggLongs = 0
                 }
             }
             s.longTask = task
@@ -183,6 +186,7 @@ class KeyEngine(private val host: Host) {
             s.finishTask?.let(handler::removeCallbacks); s.finishTask = null
             if (key.id == Store.current.plusKeyId && (consumed || wanted(key).isNotEmpty())) host.plusLight(true)
             s.longFired = false
+            s.holdActed = false
             val task = Runnable {
                 if (!s.pressed) return@Runnable
                 val seq = s.seq + "L"
@@ -190,7 +194,7 @@ class KeyEngine(private val host: Host) {
                     // Nothing longer starts this way: act now, while still held, instead of waiting for the release.
                     s.longFired = true
                     s.seq = ""
-                    if (seq != "SSS" || key.tripleEnabled) fireCode(key, seq, s.consumed)
+                    if ((seq != "SSS" || key.tripleEnabled) && fireCode(key, seq, s.consumed)) s.holdActed = true
                 } else com.pluskey.service.KeyService.instance?.let {
                     // A longer pattern might follow: a light tick so the long press can be felt.
                     com.pluskey.service.Haptics.event(it, com.pluskey.service.Haptics.Event.KEY, com.pluskey.model.HapticStyle.TICK)
@@ -208,9 +212,11 @@ class KeyEngine(private val host: Host) {
         val long = now() - s.downAt >= key.longPressMs
         if (plus) {
             val soon = s.downAt - s.lastUp < eggGap
-            if (!long && soon && s.eggLongs >= 2) { hatchEgg(s); return }
+            // Not when this press finishes a pattern you mapped yourself: that pattern runs instead.
+            val mapped = s.seq.isNotEmpty() && wantedCodes(key).any { it.startsWith(s.seq + "S") }
+            if (!long && soon && s.eggLongs >= 2 && !mapped) { hatchEgg(s); return }
             flushEgg(s)
-            s.eggLongs = if (!long) 0 else if (soon && s.eggLongs >= 1) s.eggLongs + 1 else 1
+            s.eggLongs = if (!long || s.holdActed) 0 else if (soon && s.eggLongs >= 1) s.eggLongs + 1 else 1
             s.lastUp = now()
         }
         // Already acted on while held.
@@ -225,7 +231,7 @@ class KeyEngine(private val host: Host) {
         val seq = s.seq
         val finish = Runnable {
             s.seq = ""; s.finishTask = null
-            if (seq != "SSS" || key.tripleEnabled) fireCode(key, seq, wasConsumed)
+            if ((seq != "SSS" || key.tripleEnabled) && fireCode(key, seq, wasConsumed)) s.eggLongs = 0
         }
         if (codes.none { it.length > seq.length && it.startsWith(seq) } || seq.length >= com.pluskey.model.PressCode.MAX) finish.run()
         else { s.finishTask = finish; handler.postDelayed(finish, key.multiClickMs.toLong()) }
@@ -233,17 +239,18 @@ class KeyEngine(private val host: Host) {
 
     private fun fire(key: KeyConfig, gesture: Gesture, consumed: Boolean) = fireCode(key, gesture.code, consumed)
 
-    private fun fireCode(key: KeyConfig, code: String, consumed: Boolean) {
+    /** Runs what's mapped to [code]; true if one of your key maps (or flows) took it, not just the button's own job. */
+    private fun fireCode(key: KeyConfig, code: String, consumed: Boolean): Boolean {
         val gesture = Gesture.forCode(code)
         val fg = host.foregroundPkg()
         val st = host.screenState()
-        if (gesture == Gesture.TRIPLE && !key.tripleEnabled) return
+        if (gesture == Gesture.TRIPLE && !key.tripleEnabled) return false
         val rules = Store.current.bindings.filter { it.keyId == key.id && it.pressCode == code && (it.state == null || it.state == st) }
         // Most specific wins: app + screen state, app, screen state, then everywhere.
         // Gaming mode can give the Plus Key's single press a different job.
         val gameAction = Store.current.gaming.plusAction
         if (gesture == Gesture.SINGLE && key.id == Store.current.plusKeyId && gameAction.type != com.pluskey.model.ActionType.NONE &&
-            com.pluskey.toggles.GamingMode.on) { host.perform(Binding(keyId = key.id, gesture = gesture, action = gameAction)); return }
+            com.pluskey.toggles.GamingMode.on) { host.perform(Binding(keyId = key.id, gesture = gesture, action = gameAction)); return true }
         val rule = rules.firstOrNull { it.appPkg != null && it.appPkg == fg && it.state != null }
             ?: rules.firstOrNull { it.appPkg != null && it.appPkg == fg }
             ?: rules.firstOrNull { it.appPkg == null && it.state != null }
@@ -255,5 +262,6 @@ class KeyEngine(private val host: Host) {
             flowWants -> com.pluskey.service.KeyService.instance?.let { com.pluskey.service.Haptics.event(it, com.pluskey.service.Haptics.Event.KEY) }
             consumed && gesture != null -> host.passthrough(key, gesture)
         }
+        return rule != null || flowWants
     }
 }
