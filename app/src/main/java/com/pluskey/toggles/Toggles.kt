@@ -259,7 +259,7 @@ object Toggles {
             statusCmd = "settings get system screen_off_timeout", onMatch = "2147483647",
         ),
         Toggle(
-            title = "Private DNS", icon = TileIcon.SHIELD,
+            title = "Private DNS", icon = TileIcon.SHIELD, offIcon = TileIcon.SHIELD_X,
             // On: back to the mode it had (your provider, or Automatic when none is set).
             onCmd = "m=\$(cat /data/local/tmp/pluskey_dns 2>/dev/null); h=\$(settings get global private_dns_specifier); " +
                 "if [ -z \"\$m\" ]; then if [ -n \"\$h\" ] && [ \"\$h\" != null ]; then m=hostname; else m=opportunistic; fi; fi; " +
@@ -269,7 +269,7 @@ object Toggles {
             statusCmd = "m=\$(settings get global private_dns_mode); [ \"\$m\" = off ] && echo PK_OFF || echo PK_ON", onMatch = "PK_ON",
         ),
         Toggle(
-            title = "PlusKey accessibility", icon = TileIcon.KEYBOARD,
+            title = "PlusKey accessibility", icon = TileIcon.KEYBOARD, offIcon = TileIcon.KEYBOARD_X,
             // Off for apps that refuse to run while an accessibility service is on (some banking apps). Key rules stop while it's off.
             onCmd = "@app a11y on", offCmd = "@app a11y off",
             statusCmd = "@app a11y status", onMatch = "on",

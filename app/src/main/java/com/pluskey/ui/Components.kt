@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +23,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +44,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.painterResource
+import com.pluskey.R
 import com.pluskey.engine.Recorder
 import com.pluskey.model.Action
 import com.pluskey.model.ActionType
@@ -102,12 +107,6 @@ fun AppPickerDialog(title: String, everywhereOption: Boolean = false, onPick: (S
 }
 
 // ---------- actions ----------
-
-private val presetTypes = listOf(
-    ActionType.NONE, ActionType.SMART_MEDIA, ActionType.SPOTIFY,
-    ActionType.FLASHLIGHT, ActionType.CAMERA, ActionType.OPEN_APP, ActionType.RUN_FLOW, ActionType.QUICK_MENU,
-    ActionType.RINGER_CYCLE,
-)
 
 fun describe(ctx: Context, a: Action): String = when (a.type) {
     ActionType.OPEN_APP -> "Open " + (if (a.pkg.isEmpty()) "app" else Apps.label(ctx, a.pkg))
@@ -174,7 +173,49 @@ fun quickLabel(ctx: Context, a: Action): Pair<String, String> {
     }
 }
 
-/** Button showing the current action; tapping it opens presets first, then everything else. */
+/** Actions that ask for something more (an app, a toggle, coordinates…) once picked. */
+private val needsChoice = setOf(ActionType.OPEN_APP, ActionType.TOGGLE, ActionType.RUN_FLOW, ActionType.SCRIPT,
+    ActionType.TAP, ActionType.SWIPE, ActionType.SHELL)
+
+/** The picker's sections, most used first. Every action type is in exactly one. */
+internal val actionGroups: List<Pair<String, List<ActionType>>> = listOf(
+    "Popular" to listOf(ActionType.NONE, ActionType.SMART_MEDIA, ActionType.FLASHLIGHT, ActionType.CAMERA,
+        ActionType.OPEN_APP, ActionType.QUICK_MENU),
+    "Music" to listOf(ActionType.SPOTIFY, ActionType.PLAY_PAUSE, ActionType.NEXT, ActionType.PREVIOUS,
+        ActionType.VOLUME_UP, ActionType.VOLUME_DOWN, ActionType.MUTE),
+    "Ringer" to listOf(ActionType.RINGER_CYCLE, ActionType.RINGER_SOUND, ActionType.RINGER_VIBRATE, ActionType.RINGER_SILENT),
+    "Screen" to listOf(ActionType.SCREENSHOT, ActionType.LOCK, ActionType.NOTIFICATIONS, ActionType.BACK, ActionType.HOME,
+        ActionType.RECENTS, ActionType.TAP, ActionType.SWIPE),
+    "PlusKey" to listOf(ActionType.TOGGLE, ActionType.RUN_FLOW, ActionType.SCRIPT, ActionType.SHELL),
+)
+
+fun actionIcon(t: ActionType): Int = when (t) {
+    ActionType.NONE -> R.drawable.ic_close
+    ActionType.SMART_MEDIA, ActionType.PLAY_PAUSE -> R.drawable.ic_play
+    ActionType.SPOTIFY, ActionType.NEXT, ActionType.PREVIOUS -> R.drawable.ic_t_music
+    ActionType.FLASHLIGHT -> R.drawable.ic_t_flashlight
+    ActionType.CAMERA -> R.drawable.ic_t_camera
+    ActionType.OPEN_APP -> R.drawable.ic_t_apps
+    ActionType.VOLUME_UP, ActionType.VOLUME_DOWN -> R.drawable.ic_t_volume
+    ActionType.MUTE -> R.drawable.ic_t_volume_off
+    ActionType.TAP, ActionType.SWIPE -> R.drawable.ic_t_monitor
+    ActionType.BACK -> R.drawable.ic_back
+    ActionType.HOME -> R.drawable.ic_t_home
+    ActionType.RECENTS -> R.drawable.ic_history
+    ActionType.NOTIFICATIONS, ActionType.RINGER_SOUND -> R.drawable.ic_t_bell
+    ActionType.SCREENSHOT -> R.drawable.ic_t_image
+    ActionType.LOCK -> R.drawable.ic_t_lock
+    ActionType.SHELL -> R.drawable.ic_terminal
+    ActionType.TOGGLE -> R.drawable.ic_t_power
+    ActionType.RUN_FLOW -> R.drawable.ic_t_flow
+    ActionType.QUICK_MENU -> R.drawable.ic_menu
+    ActionType.RINGER_CYCLE -> R.drawable.ic_t_sync
+    ActionType.RINGER_VIBRATE -> R.drawable.ic_t_vibration
+    ActionType.RINGER_SILENT -> R.drawable.ic_t_bell_off
+    ActionType.SCRIPT -> R.drawable.ic_t_code
+}
+
+/** Button showing the current action; tapping it opens the actions, grouped, with the current one ticked. */
 @Composable
 fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Action) -> Unit) {
     val ctx = LocalContext.current
@@ -186,10 +227,14 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
     var pickScript by remember { mutableStateOf(false) }
 
     Box(modifier) {
-        OutlinedButton({ menu = true }, Modifier.fillMaxWidth()) {
-            Text(describe(ctx, action), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        OutlinedButton({ menu = true }, Modifier.fillMaxWidth(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 10.dp)) {
+            Icon(painterResource(actionIcon(action.type)), null, Modifier.size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Text(describe(ctx, action), Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Icon(painterResource(com.pluskey.R.drawable.ic_expand), null, Modifier.size(20.dp))
         }
-        DropdownMenu(menu, { menu = false }) {
+        DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 480.dp).widthIn(min = 260.dp)) {
             fun choose(t: ActionType) {
                 menu = false
                 when (t) {
@@ -201,9 +246,28 @@ fun ActionChooser(action: Action, modifier: Modifier = Modifier, onChange: (Acti
                     else -> onChange(Action(t))
                 }
             }
-            presetTypes.forEach { t -> DropdownMenuItem({ Text(t.label) }, { choose(t) }) }
-            HorizontalDivider()
-            ActionType.entries.filter { it !in presetTypes }.forEach { t -> DropdownMenuItem({ Text(t.label) }, { choose(t) }) }
+            actionGroups.forEachIndexed { gi, (group, types) ->
+                if (gi > 0) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text(group, Modifier.padding(start = 16.dp, top = 6.dp, bottom = 2.dp),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                types.forEach { t ->
+                    val selected = t == action.type
+                    DropdownMenuItem(
+                        text = {
+                            Text(t.label + if (t in needsChoice) "…" else "",
+                                fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.SemiBold else null)
+                        },
+                        onClick = { choose(t) },
+                        leadingIcon = {
+                            Icon(painterResource(actionIcon(t)), null, Modifier.size(20.dp),
+                                tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                        },
+                        trailingIcon = if (selected) {
+                            { Icon(painterResource(com.pluskey.R.drawable.ic_check), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }
+                        } else null,
+                    )
+                }
+            }
         }
     }
 
