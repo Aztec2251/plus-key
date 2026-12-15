@@ -94,6 +94,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Once per app open: "Show later" brings it back on the next launch.
+        if (savedInstanceState == null) Tour.maybeOpen(this)
         setContent {
             PlusTheme {
                 Backdrop { Screen(resumeTick.intValue) }
@@ -182,6 +184,7 @@ private fun Screen(tick: Int) {
             if (page != Page.TERMINAL) SetupCard(tick)
             UpdateBanner()
             AnnouncementDialog()
+            TourDialog()
             when (page) {
                 Page.TOGGLES -> TogglesScreen(tick)
                 Page.FLOWS -> FlowsScreen()
@@ -234,7 +237,7 @@ private fun Screen(tick: Int) {
             enter = fadeIn() + scaleIn(initialScale = 0.85f, transformOrigin = TransformOrigin(1f, 0f)),
             exit = fadeOut() + scaleOut(targetScale = 0.85f, transformOrigin = TransformOrigin(1f, 0f)),
         ) {
-            MoreMenu(page, onFeedback = { menu = false; Nav.go(Page.SETTINGS, "card:Feedback") }) { go(it) }
+            MoreMenu(page, onTour = { menu = false; Tour.replay() }, onFeedback = { menu = false; Nav.go(Page.SETTINGS, "card:Feedback") }) { go(it) }
         }
 
         if (page == Page.APPS && !menu && !searching) AppReviewBar(
@@ -283,7 +286,7 @@ private fun NavPill(p: Page, selected: Boolean, modifier: Modifier, onClick: () 
 }
 
 @Composable
-private fun MoreMenu(current: Page, onFeedback: () -> Unit, onPick: (Page) -> Unit) {
+private fun MoreMenu(current: Page, onTour: () -> Unit, onFeedback: () -> Unit, onPick: (Page) -> Unit) {
     Surface(
         Modifier.glass(RoundedCornerShape(28.dp), Color(0xF5121218)),
         shape = RoundedCornerShape(28.dp),
@@ -311,6 +314,7 @@ private fun MoreMenu(current: Page, onFeedback: () -> Unit, onPick: (Page) -> Un
             }
             Page.entries.filter { !it.main && it.available }.forEach { p -> item(p.icon, p.label, p.about, p == current) { onPick(p) } }
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.White.copy(alpha = 0.1f))
+            item(R.drawable.ic_t_message, "Tour", "A quick look at the main parts", false, onTour)
             item(R.drawable.ic_t_message, "Feedback", "Report a problem or suggest an idea", false, onFeedback)
         }
     }
