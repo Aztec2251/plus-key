@@ -46,7 +46,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import com.pluskey.shell.AppOps
@@ -71,7 +70,7 @@ private fun ChoiceRow(options: List<String>, selected: Int, enabled: Boolean = t
         options.forEachIndexed { i, l ->
             FilterChip(
                 i == selected, { onPick(i) },
-                { Text(l, maxLines = 1, softWrap = false, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
+                { Text(l, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth()) },
                 Modifier.weight(1f), enabled = enabled,
             )
         }
@@ -219,8 +218,8 @@ private fun AppRow(
                 Box(Modifier.size(36.dp)) { icon?.let { Image(it, null, Modifier.size(36.dp)) } }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(a.label, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
-                    Text(a.pkg, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(a.label, fontWeight = FontWeight.Medium)
+                    Text(a.pkg, style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when {
                         a.protected -> Text("Protected from bulk changes", style = MaterialTheme.typography.labelSmall,

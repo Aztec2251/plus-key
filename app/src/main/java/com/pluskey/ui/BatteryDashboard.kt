@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
@@ -76,7 +75,7 @@ private fun Tile(title: String, modifier: Modifier = Modifier, onClick: (() -> U
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (onClick != null) Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         content()
@@ -86,7 +85,7 @@ private fun Tile(title: String, modifier: Modifier = Modifier, onClick: (() -> U
 @Composable
 private fun Big(text: String, unit: String = "", color: Color = MaterialTheme.colorScheme.primary) {
     Row(verticalAlignment = Alignment.Bottom) {
-        Text(text, fontSize = 34.sp, fontWeight = FontWeight.Medium, color = color, maxLines = 1)
+        Text(text, fontSize = 34.sp, fontWeight = FontWeight.Medium, color = color)
         if (unit.isNotEmpty()) Text(" $unit", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 6.dp))
     }
@@ -94,7 +93,7 @@ private fun Big(text: String, unit: String = "", color: Color = MaterialTheme.co
 
 @Composable
 private fun Small(text: String, color: Color = MaterialTheme.colorScheme.onSurfaceVariant) =
-    Text(text, style = MaterialTheme.typography.bodyMedium, color = color, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = color)
 
 @Composable
 private fun TwoUp(a: @Composable (Modifier) -> Unit, b: @Composable (Modifier) -> Unit) {
@@ -181,8 +180,8 @@ private fun SplitBar(on: Long, off: Long) {
 private fun Legend(c: Color, label: String, value: String) = Row(verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.size(9.dp).clip(CircleShape).background(c))
     Spacer(Modifier.width(8.dp))
-    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
-    Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+    Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+    Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
 }
 
 /* ---------- live state ---------- */
@@ -432,7 +431,7 @@ private fun AppRow(a: AppUsage.Entry, total: Double) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row {
-                Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(a.name, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                 Text("%.0f mAh · %.1f%%".format(a.mah, a.mah * 100 / total.coerceAtLeast(1.0)), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -560,12 +559,18 @@ private fun HealthDetail() {
     if (measured.isNotEmpty()) Tile("Measurements", Modifier.fillMaxWidth()) {
         val fmt = java.text.SimpleDateFormat("MMM d, HH:mm", java.util.Locale.getDefault())
         measured.reversed().forEach { m ->
+            val used = BatteryTracker.usable(m)
+            val c = if (used) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
             Row {
-                Text(fmt.format(java.util.Date(m.t)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                Text("${m.from}→${m.to}%  ·  ${m.mah} mAh", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(fmt.format(java.util.Date(m.t)), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = c)
+                Text("${m.from}→${m.to}%  ·  ${m.mah} mAh", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = c)
             }
+            if (!used) Small("Not used: under ${BatteryTracker.MIN_SPAN}% of the battery.")
         }
-        Small("The figure shown is the middle one, so a single odd charge doesn't throw it off.")
+        val n = BatteryTracker.usableCount()
+        Small(if (n == 0) "None of these charges covered ${BatteryTracker.MIN_SPAN}% or more yet, so there's no estimate."
+            else "The estimate uses the middle of the $n charge${if (n == 1) "" else "s"} that covered ${BatteryTracker.MIN_SPAN}% or more, " +
+                "so a single odd charge doesn't throw it off.")
     }
     BatteryTracker.phoneFigureMah()?.let { p ->
         Tile("For comparison: the phone's own figure", Modifier.fillMaxWidth()) {

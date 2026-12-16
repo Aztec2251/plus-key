@@ -264,11 +264,21 @@ object BatteryTracker {
         return ((s.lastInteg - s.firstInteg) * 100 / s.measuredSteps).toInt()
     }
 
-    /** The battery's measured capacity: the median of recent measurements. Null until one charge has been measured. */
+    /** A charge only counts if it covered at least this many % of the battery. Shorter charges are too noisy: one
+     *  whole % step is a bigger share of the answer. They're still listed, just not used. */
+    const val MIN_SPAN = 50
+
+    fun usable(m: Measurement) = m.to - m.from >= MIN_SPAN
+
+    /** The battery's measured capacity: the median of the usable measurements (charges of [MIN_SPAN]% or more).
+     *  Null until one such charge has been measured. */
     fun estimatedFullMah(): Int? {
-        val m = measurements.value.map { it.mah }.sorted()
+        val m = measurements.value.filter(::usable).map { it.mah }.sorted()
         return if (m.isEmpty()) null else m[m.size / 2]
     }
+
+    /** How many charges the current estimate is built from. */
+    fun usableCount() = measurements.value.count(::usable)
 
     /** What the phone's own charge counter implies (it reports mAh left; divided by the % shown). Not a measurement. */
     fun phoneFigureMah(): Int? {
@@ -342,8 +352,10 @@ object BatteryTracker {
     data class Chip(val fullMah: Int?, val designMah: Int?, val cycles: Int?)
 
     suspend fun chip(): Chip? {
+        // Find the battery node by its type, not by name: phones call it "battery", "bms" or something else.
         val out = com.pluskey.shell.ShizukuBridge.exec(
-            "cd /sys/class/power_supply/battery 2>/dev/null && for f in charge_full charge_full_design cycle_count; do echo \"\$f=\$(cat \$f 2>/dev/null)\"; done",
+            "for d in /sys/class/power_supply/*; do [ \"\$(cat \$d/type 2>/dev/null)\" = Battery ] && { " +
+                "for f in charge_full charge_full_design cycle_count; do echo \"\$f=\$(cat \$d/\$f 2>/dev/null)\"; done; break; }; done",
         ) ?: return null
         fun v(k: String) = Regex("$k=(\\d+)").find(out)?.groupValues?.get(1)?.toLongOrNull()
         fun mah(x: Long?) = x?.let { if (it > 100_000) (it / 1000).toInt() else it.toInt() }?.takeIf { it > 0 }
