@@ -155,6 +155,8 @@ private fun Screen(tick: Int) {
     LaunchedEffect(Nav.seq) { Nav.expire() }
     BackHandler(searching) { searching = false }
     BackHandler(menu) { menu = false }
+    // The tour opens and closes the menu for its steps.
+    LaunchedEffect(Tour.menuRequest) { Tour.menuRequest?.let { menu = it; Tour.menuRequest = null } }
     BackHandler(!menu && !page.main) { page = lastMain }
     val keyboard = WindowInsets.isImeVisible
 
@@ -174,7 +176,7 @@ private fun Screen(tick: Int) {
                 if (com.pluskey.Features.globalSearch) IconButton({ menu = false; searching = true }) {
                     Icon(painterResource(R.drawable.ic_search), "Search", Modifier.size(24.dp), tint = Color.White)
                 }
-                IconButton({ menu = !menu }) {
+                IconButton({ menu = !menu }, Modifier.tourSpot("menu:button")) {
                     val rot by animateFloatAsState(if (menu) 90f else 0f, label = "menu")
                     Icon(painterResource(if (menu) R.drawable.ic_close else R.drawable.ic_menu), "Menu",
                         Modifier.size(26.dp).rotate(rot), tint = if (active) MaterialTheme.colorScheme.primary else Color.White)
@@ -184,7 +186,6 @@ private fun Screen(tick: Int) {
             if (page != Page.TERMINAL) SetupCard(tick)
             UpdateBanner()
             AnnouncementDialog()
-            TourDialog()
             when (page) {
                 Page.TOGGLES -> TogglesScreen(tick)
                 Page.FLOWS -> FlowsScreen()
@@ -239,6 +240,8 @@ private fun Screen(tick: Int) {
         ) {
             MoreMenu(page, onTour = { menu = false; Tour.replay() }, onFeedback = { menu = false; Nav.go(Page.SETTINGS, "card:Feedback") }) { go(it) }
         }
+
+        TourOverlay()
 
         if (page == Page.APPS && !menu && !searching) AppReviewBar(
             Modifier.align(Alignment.BottomCenter).padding(start = 20.dp, end = 20.dp, bottom = if (keyboard) 12.dp else 92.dp),
@@ -295,7 +298,7 @@ private fun MoreMenu(current: Page, onTour: () -> Unit, onFeedback: () -> Unit, 
         Column(Modifier.padding(vertical = 10.dp).width(IntrinsicSize.Max)) {
             @Composable
             fun item(icon: Int, label: String, about: String, here: Boolean, onClick: () -> Unit) = Row(
-                Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().tourSpot("menu:$label").clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -322,7 +325,7 @@ private fun MoreMenu(current: Page, onTour: () -> Unit, onFeedback: () -> Unit, 
 
 @Composable
 private fun Section(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.anchor("card:$title"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+    Card(Modifier.anchor("card:$title").tourSpot("card:$title"), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             content()
