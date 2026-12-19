@@ -16,13 +16,9 @@ import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
 import android.view.accessibility.AccessibilityEvent
 import android.view.inputmethod.InputMethodManager
-import com.pluskey.engine.KeyEngine
 import com.pluskey.engine.KeyHub
 import com.pluskey.model.Action
 import com.pluskey.model.ActionType
-import com.pluskey.model.Binding
-import com.pluskey.model.Gesture
-import com.pluskey.model.KeyConfig
 import com.pluskey.model.Store
 import com.pluskey.shell.ShizukuBridge
 import com.pluskey.toggles.Toggles
@@ -33,7 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
+class KeyService : AccessibilityService(), Media.Host {
 
     // An error in any action must never crash the service (Android would switch it off).
     private val scope = CoroutineScope(
@@ -44,7 +40,6 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     private val screenOn = object : android.content.BroadcastReceiver() {
         override fun onReceive(c: android.content.Context, i: Intent) = lockMedia.onScreenOn()
     }
-    private lateinit var engine: KeyEngine
     private lateinit var media: Media
     private lateinit var audio: AudioManager
     private var mediaJob: Job? = null
@@ -82,9 +77,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         // Back on (from the toggle, Android's settings or anywhere else): Remapt may keep it on again.
         com.pluskey.toggles.A11ySwitch.clearPause(this)
         audio = getSystemService(AudioManager::class.java)
-        engine = KeyEngine(this)
         media = Media(this, this)
-        KeyHub.engine = engine
         updateEvents()
         ShizukuBridge.refresh()
         lockMedia = LockMedia(this, scope)
@@ -113,7 +106,6 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
         runCatching { egg.remove() }
         runCatching { ringerPopup.remove() }
         instance = null
-        KeyHub.engine = null
         runCatching { getSystemService(CameraManager::class.java).unregisterTorchCallback(torchCallback) }
         runCatching { unregisterReceiver(screenOn) }
         windowCheck.removeCallbacksAndMessages(null)
@@ -207,7 +199,7 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     override fun onKeyEvent(event: KeyEvent): Boolean = KeyHub.onKeyEvent(event)
 
-    // ---- KeyEngine.Host / Media.Host ----
+    // ---- for the button engine (through ButtonHost) / Media.Host ----
 
     override fun foregroundPkg() = foreground
 
@@ -226,21 +218,23 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
     private val egg by lazy { DropEgg(this) }
     private val ringerPopup by lazy { RingerPopup(this) }
 
-    override fun easterEgg() {
+    fun easterEgg() {
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             if (getSystemService(android.os.PowerManager::class.java).isInteractive) { glow.remove(); egg.play() }
         }
     }
 
-    override fun keyLight(key: com.pluskey.model.KeyConfig, down: Boolean) {
+    fun keyLight(key: com.pluskey.model.KeyConfig, down: Boolean) {
         val spot = if (down) KeyGlow.spotFor(key) else null
         // Raw key events arrive on a binder thread; windows must be touched on the main one.
         android.os.Handler(android.os.Looper.getMainLooper()).post {
-            if (spot != null && getSystemService(android.os.PowerManager::class.java).isInteractive) glow.press(spot) else glow.release()
+            runCatching {
+                if (spot != null && getSystemService(android.os.PowerManager::class.java).isInteractive) glow.press(spot) else glow.release()
+            }.onFailure { com.pluskey.CrashLog.caught(this, "button light", it) }
         }
     }
 
-    override fun screenState(): String = when {
+    fun screenState(): String = when {
         !getSystemService(android.os.PowerManager::class.java).isInteractive -> "off"
         getSystemService(KeyguardManager::class.java).isKeyguardLocked -> "locked"
         else -> "unlocked"
@@ -248,32 +242,6 @@ class KeyService : AccessibilityService(), KeyEngine.Host, Media.Host {
 
     /** True when the launcher (home screen) is the app in front. */
     fun homeShowing() = foreground == null || foreground in launcherPkgs
-
-    override fun perform(binding: Binding) {
-        val v = binding.vibe
-        if (v != null) Haptics.playVibe(this, v) else Haptics.event(this, Haptics.Event.KEY)
-        run(binding.action)
-    }
-
-    override fun passthrough(key: KeyConfig, gesture: Gesture) {
-        when (key.keyCode) {
-            KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN -> {
-                val dir = if (key.keyCode == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
-                val steps = when (gesture) { Gesture.HOLD -> 3; Gesture.SINGLE -> 1; else -> gesture.clicks }
-                repeat(steps) {
-                    audio.adjustSuggestedStreamVolume(dir, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
-                }
-            }
-            0 -> Unit
-            else -> {
-                val n = if (gesture == Gesture.HOLD) 1 else gesture.clicks
-                val cmd = (1..n).joinToString(";") {
-                    "input keyevent " + (if (gesture == Gesture.HOLD) "--longpress " else "") + key.keyCode
-                }
-                ShizukuBridge.execAsync(cmd)
-            }
-        }
-    }
 
     fun launch(pkg: String): Boolean {
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return false

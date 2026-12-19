@@ -54,9 +54,15 @@ object Watchdog {
     /** Called by the timer and shortly after problems appear. Posts or clears the notifications. */
     fun check(ctx: Context) {
         AutoBackup.runIfDue(ctx)
+        com.pluskey.Updater.backgroundCheck(ctx)
+        com.pluskey.service.ButtonService.sync(ctx)
         if (!Store.current.watchdog) { cancel(ctx, ID_A11Y); cancel(ctx, ID_SHIZUKU); return }
-        if (com.pluskey.ui.Setup.accessibilityOn(ctx) || A11ySwitch.paused(ctx)) cancel(ctx, ID_A11Y)
-        else {
+        if (Store.current.shizukuOnly || A11ySwitch.paused(ctx)) cancel(ctx, ID_A11Y)
+        else if (com.pluskey.ui.Setup.accessibilityOn(ctx)) {
+            cancel(ctx, ID_A11Y)
+            // Switched on but not running: Android stopped it. Start it again quietly.
+            A11ySwitch.restartIfStopped(ctx)
+        } else {
             // Try to put it back silently first (works once one-tap setup has been done).
             if (com.pluskey.ui.Setup.enableAccessibilityDirect(ctx)) cancel(ctx, ID_A11Y)
             else notify(ctx, ID_A11Y, "Button access is off", "Your Plus Key rules won't work. Tap to turn it back on.",

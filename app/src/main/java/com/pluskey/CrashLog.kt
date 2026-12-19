@@ -21,6 +21,18 @@ object CrashLog {
         }
     }
 
+    private fun errorFile(ctx: Context) = File(ctx.filesDir, "last_error.txt")
+
+    /** An error that was caught (nothing crashed), kept so a bug report can include it. */
+    fun caught(ctx: Context, where: String, e: Throwable) {
+        android.util.Log.w("Remapt", "$where failed", e)
+        runCatching {
+            errorFile(ctx.applicationContext).writeText("${java.util.Date()} · $where\n${e.stackTraceToString().lines().take(14).joinToString("\n")}")
+        }
+    }
+
+    fun lastError(ctx: Context): String? = errorFile(ctx).takeIf { it.exists() }?.readText()
+
     fun read(ctx: Context): String? = file(ctx).takeIf { it.exists() }?.readText()
     fun clear(ctx: Context) { file(ctx).delete() }
 }

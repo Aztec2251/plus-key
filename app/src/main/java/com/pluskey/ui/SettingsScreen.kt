@@ -296,6 +296,30 @@ fun ShizukuCard() {
     }
 }
 
+/** Settings → Buttons without accessibility (Shizuku-only mode). */
+@Composable
+fun ShizukuOnlyCard() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val cfg by Store.config.collectAsState()
+    val shizuku by com.pluskey.shell.ShizukuBridge.state.collectAsState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    IconSection(R.drawable.ic_t_keyboard, "Buttons without accessibility") {
+        SwitchRow("Use only Shizuku for buttons", cfg.shizukuOnly) { v ->
+            scope.launch { com.pluskey.service.ShizukuOnly.set(ctx, v) }
+        }
+        Text("Shizuku reads your buttons and runs what they're set to, so Remapt's accessibility service can stay off " +
+            "(some apps stutter or won't open while one is on). A small notification keeps Remapt running.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Without accessibility: a button can't replace its normal job (it still does it, with yours on top), " +
+            "and per-app refresh rate, app-open triggers and the liquid glass look need accessibility. Even with this off, " +
+            "the Plus Key keeps working through Shizuku if Android ever stops the accessibility service.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (cfg.shizukuOnly && shizuku != com.pluskey.shell.ShizukuState.READY)
+            Text("Shizuku isn't connected, so buttons won't work until it is.", style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error)
+    }
+}
+
 @Composable
 fun BypassChargeCard() {
     val ctx = androidx.compose.ui.platform.LocalContext.current

@@ -19,7 +19,11 @@ import kotlin.math.pow
  * Drawn in an accessibility overlay: it never takes touches and needs no extra permission.
  * Its color, brightness, fade, size and position are set on the Look page.
  */
-class KeyGlow(private val ctx: Context) {
+class KeyGlow(
+    private val ctx: Context,
+    /** An accessibility overlay from the service; an app overlay (needs "display over other apps") without it. */
+    private val windowType: Int = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+) {
     /** Where a light sits: [right] edge or left, middle [pos] and length [size] in tenths of a % of the height. */
     data class Spot(val right: Boolean, val pos: Int, val size: Int)
 
@@ -192,7 +196,7 @@ half4 main(float2 xy) {
         val v = GlowView(ctx) { spot }
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            windowType,
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
@@ -214,6 +218,11 @@ half4 main(float2 xy) {
     private class GlowView(ctx: Context, val spotNow: () -> Spot) : View(ctx) {
         var level = 0f
         override fun onDraw(canvas: Canvas) {
+            // A drawing error must never take the app down (that would stop the accessibility service too).
+            runCatching { drawLight(canvas) }.onFailure { com.pluskey.CrashLog.caught(context, "button light", it) }
+        }
+
+        private fun drawLight(canvas: Canvas) {
             // The key is on the phone's edge, not the screen's: when the screen is turned, turn the drawing back
             // so the light stays on the same physical edge (drawn in the phone's upright coordinates).
             val w = width.toFloat(); val h = height.toFloat()

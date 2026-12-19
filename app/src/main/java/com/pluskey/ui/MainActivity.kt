@@ -103,6 +103,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+    }
+
     override fun onResume() {
         super.onResume()
         // The accessibility service skips Remapt's own windows, so give Remapt its rate here.
@@ -110,6 +115,10 @@ class MainActivity : ComponentActivity() {
         ShizukuBridge.refresh()
         Setup.enableAccessibilityDirect(this) // silently re-enable if we hold the permission
         resumeTick.intValue++
+        // Shizuku-only mode: Android lets Remapt start its keep-running notification now that it's open.
+        com.pluskey.service.ButtonService.sync(this)
+        com.pluskey.toggles.A11ySwitch.restartIfStopped(this)
+        com.pluskey.Updater.fromNotification(this, intent)
         com.pluskey.Updater.autoCheck(this)
         com.pluskey.Announcements.autoCheck(this)
         com.pluskey.apps.Uad.autoRefresh(this)
@@ -200,6 +209,7 @@ private fun Screen(tick: Int) {
                     HapticsCard()
                     FlashlightCard()
                     ShizukuCard()
+                    ShizukuOnlyCard()
                     WatchdogCard()
                     UpdateCard()
                     FeedbackCard()
@@ -367,7 +377,11 @@ private fun SetupCard(tick: Int) {
     val scope = rememberCoroutineScope()
     val shizuku by ShizukuBridge.state.collectAsState()
     var refresh by remember { mutableIntStateOf(0) }
+    val cfg by Store.config.collectAsState()
     val a11y = remember(tick, refresh) { Setup.accessibilityOn(ctx) }
+    // Switched on is not enough: the service has to be running. Give it a moment after Remapt starts.
+    var running by remember { mutableStateOf(true) }
+    LaunchedEffect(tick, refresh) { kotlinx.coroutines.delay(2500); running = Setup.accessibilityRunning() }
     val media = remember(tick, refresh) { Setup.mediaAccessOn(ctx) }
     val background = remember(tick, refresh, shizuku) { Setup.backgroundOk(ctx) }
     // Ask once, the first time the app is opened without it.
@@ -380,8 +394,12 @@ private fun SetupCard(tick: Int) {
         }
     }
 
-    if (a11y && media && background && shizuku == ShizukuState.READY) {
-        Section("Status") { StatusRow(true, "Everything's running") }
+    val buttonsOk = cfg.shizukuOnly || (a11y && running)
+    if (buttonsOk && media && background && shizuku == ShizukuState.READY) {
+        Section("Status") {
+            StatusRow(true, "Everything's running")
+            if (cfg.shizukuOnly) StatusRow(true, "Buttons run through Shizuku (no accessibility)")
+        }
         return
     }
     Section("Setup") {
@@ -392,7 +410,13 @@ private fun SetupCard(tick: Int) {
             else ctx.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")?.let(ctx::startActivity)
         }
         val paused = remember(tick, refresh) { com.pluskey.toggles.A11ySwitch.paused(ctx) }
-        if (!a11y && paused) StatusRow(false, "Button access is off (your Remapt accessibility toggle)", "Turn on") {
+        if (cfg.shizukuOnly) StatusRow(shizuku == ShizukuState.READY, "Buttons run through Shizuku (no accessibility)")
+        else if (a11y && !running) StatusRow(false, "Button access is on, but Android stopped it", "Restart") {
+            scope.launch {
+                if (!com.pluskey.toggles.A11ySwitch.restart(ctx).ok) ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                refresh++
+            }
+        } else if (!a11y && paused) StatusRow(false, "Button access is off (your Remapt accessibility toggle)", "Turn on") {
             scope.launch { com.pluskey.toggles.A11ySwitch.set(ctx, true); refresh++ }
         } else StatusRow(a11y, "Button access (accessibility)", "Open") {
             ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -403,7 +427,7 @@ private fun SetupCard(tick: Int) {
         StatusRow(background, "Run in background (no battery limits)", "Allow") {
             scope.launch { Setup.requestBackground(ctx); refresh++ }
         }
-        if (shizuku == ShizukuState.READY && !(a11y && media)) {
+        if (shizuku == ShizukuState.READY && !((a11y || cfg.shizukuOnly) && media)) {
             Button({ scope.launch { Setup.autoSetup(ctx); refresh++ } }, Modifier.fillMaxWidth()) {
                 Text("Set up everything with Shizuku")
             }

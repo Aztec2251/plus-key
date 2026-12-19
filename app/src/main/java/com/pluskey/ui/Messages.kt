@@ -115,9 +115,25 @@ object Feedback {
         "Phone: ${Build.MANUFACTURER} ${Build.MODEL}\n" +
         "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
 
+    /** For bug reports: how buttons are running, and the last crash or caught error, so problems can be found. */
+    fun diagnostics(ctx: Context): String {
+        val a11y = when {
+            com.pluskey.model.Store.current.shizukuOnly -> "Shizuku only"
+            !Setup.accessibilityOn(ctx) -> "off"
+            Setup.accessibilityRunning() -> "on, running"
+            else -> "on, NOT running"
+        }
+        val shizuku = com.pluskey.shell.ShizukuBridge.state.value.label
+        val crash = com.pluskey.CrashLog.read(ctx)?.lines()?.take(18)?.joinToString("\n")
+        val error = com.pluskey.CrashLog.lastError(ctx)?.lines()?.take(10)?.joinToString("\n")
+        return "Button access: $a11y · $shizuku" +
+            (crash?.let { "\n\nLast crash:\n$it" } ?: "") + (error?.let { "\n\nLast error:\n$it" } ?: "")
+    }
+
     fun send(ctx: Context, kind: String) {
         val subject = "Remapt $kind (${Updater.current})"
-        val body = "\n\n\n---\n${details()}"
+        val extra = if (kind == "bug report") "\n${diagnostics(ctx)}" else ""
+        val body = "\n\n\n---\n${details()}$extra"
         val uri = Uri.parse("mailto:$EMAIL?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}")
         val i = Intent(Intent.ACTION_SENDTO, uri)
             .putExtra(Intent.EXTRA_EMAIL, arrayOf(EMAIL))

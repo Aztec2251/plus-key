@@ -16,16 +16,24 @@ import kotlinx.coroutines.flow.StateFlow
  *  - KeyEvents from the accessibility service (can be swallowed, screen on only)
  *  - raw evdev events from Shizuku (any key incl. Plus Key, works with screen off, can't be swallowed)
  *
- * A key the accessibility service has seen (keyCode != 0) is owned by it while the screen is on;
- * raw events take over when the screen is off. That stops one press counting twice.
+ * A key the accessibility service has seen (keyCode != 0) is owned by it while the screen is on and the
+ * service is connected; raw events take over when the screen is off, or when the service isn't running
+ * (switched off, Shizuku-only mode, or stopped by Android). That stops one press counting twice.
+ *
+ * The engine doesn't belong to the accessibility service: it lives as long as the app, so the Plus Key keeps
+ * working (through Shizuku) even when the service goes away.
  */
 object KeyHub {
     private val main = Handler(Looper.getMainLooper())
     @Volatile var engine: KeyEngine? = null
     private var power: PowerManager? = null
+    private var app: Context? = null
 
     fun init(ctx: Context) {
+        app = ctx.applicationContext
         power = ctx.getSystemService(PowerManager::class.java)
+        com.pluskey.service.ButtonHost.init(ctx)
+        engine = KeyEngine(com.pluskey.service.ButtonHost)
     }
 
     private val rawListener = object : IKeyListener.Stub() {
@@ -44,6 +52,11 @@ object KeyHub {
     val rawLog: StateFlow<List<String>> get() = _rawLog
 
     private fun onRaw(code: Int, value: Int, device: String) {
+        // A press must never crash the app: that would also stop the accessibility service.
+        runCatching { handleRaw(code, value, device) }.onFailure { e -> app?.let { com.pluskey.CrashLog.caught(it, "button press", e) } }
+    }
+
+    private fun handleRaw(code: Int, value: Int, device: String) {
         if (value == 2) return // kernel auto-repeat
         if (code == KEY_POWER) emergency(value == 1)
         val name = if (code >= 0x1000) "switch ${code - 0x1000}" else "key $code (0x${code.toString(16)})"
@@ -56,7 +69,11 @@ object KeyHub {
         val e = engine ?: return
         val key = Store.current.keyByScan(code) ?: return
         val screenOn = power?.isInteractive != false
-        if (key.keyCode != 0 && screenOn) return // accessibility handles it
+        // Android stopped the accessibility service while it's still switched on: this press runs without it,
+        // and the service is restarted in the background.
+        if (!com.pluskey.service.ButtonHost.accessibilityRunning) app?.let { com.pluskey.toggles.A11ySwitch.restartIfStopped(it) }
+        // The accessibility service handles keys it can see (and can block) while it's running.
+        if (key.keyCode != 0 && screenOn && com.pluskey.service.ButtonHost.accessibilityRunning) return
         e.onKey(code, value == 1, consumed = false)
     }
 
@@ -86,7 +103,10 @@ object KeyHub {
     }
 
     /** Called from the accessibility service. Returns true to swallow the event. */
-    fun onKeyEvent(ev: KeyEvent): Boolean {
+    fun onKeyEvent(ev: KeyEvent): Boolean = runCatching { handleKeyEvent(ev) }
+        .getOrElse { e -> app?.let { com.pluskey.CrashLog.caught(it, "button press", e) }; false }
+
+    private fun handleKeyEvent(ev: KeyEvent): Boolean {
         val scan = ev.scanCode
         if (scan == 0) return false // injected/virtual key
         if (Recorder.active) {

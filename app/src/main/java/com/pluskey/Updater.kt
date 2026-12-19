@@ -27,9 +27,10 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * Updates from GitHub: checks the latest release when the app opens (at most every few hours, only with internet),
- * downloads its PlusKey.apk, makes sure it's signed with the same key as this copy, and hands it to Android's
- * installer (you confirm once).
+ * Updates from GitHub: checks the latest release when the app opens, and every few hours in the background (a
+ * notification says when there's one, even if Remapt hasn't been opened). Downloads its PlusKey.apk, makes sure it's
+ * signed with the same key as this copy, and hands it to Android's installer (you confirm once), or, with
+ * "Install updates by themselves" on, installs it through Shizuku while the screen is off.
  */
 object Updater {
     const val REPO = "Aztec2251/plus-key"
@@ -40,6 +41,14 @@ object Updater {
     private const val RECHECK_MS = 15 * 60_000L
     private var lastAuto = 0L
     private const val ACTION_INSTALLED = "com.pluskey.UPDATE_STATUS"
+    private const val BG_EVERY_MS = 6 * 3_600_000L
+    private const val CH = "updates"
+    private const val NOTIFY_ID = 7300
+    /** Extras on the notification's taps: show the update, or start it straight away. */
+    const val EXTRA_SHOW = "pk_update_show"
+    const val EXTRA_NOW = "pk_update_now"
+    /** What to do once a check started from the notification finds the update: 1 show it, 2 install it. */
+    private var afterCheck = 0
 
     sealed interface State {
         data object Idle : State
@@ -112,10 +121,147 @@ object Updater {
                     else -> rel
                 }
                 prompt.value = quiet && state.value is State.Available
+                val then = afterCheck
+                afterCheck = 0
+                if (state.value is State.Available) when (then) { 1 -> prompt.value = true; 2 -> install(ctx) }
             }.onFailure { e ->
                 state.value = if (quiet) State.Idle else State.Failed("Couldn't reach GitHub (${e.message ?: e.javaClass.simpleName}).")
             }
         }
+    }
+
+    // ---------- in the background ----------
+
+    /**
+     * From the watchdog's timer: every few hours, quietly looks for a new release. Posts a notification (once per
+     * version, not for skipped or snoozed ones), or installs it by itself when that's switched on.
+     */
+    fun backgroundCheck(ctx: Context) {
+        val app = ctx.applicationContext
+        if (!Store.current.updateCheck || !online(app)) return
+        val p = prefs(app)
+        val now = System.currentTimeMillis()
+        if (now - p.getLong("bgChecked", 0) < BG_EVERY_MS) return
+        p.edit().putLong("bgChecked", now).apply()
+        FlowEngine.scope.launch {
+            val rel = runCatching { withContext(Dispatchers.IO) { fetch() } }.getOrNull() ?: return@launch
+            if (!newer(rel.version, current) || !wanted(app, rel.version)) return@launch
+            if (state.value is State.Idle || state.value is State.UpToDate) state.value = rel
+            if (Store.current.autoInstallUpdates && com.pluskey.shell.ShizukuBridge.state.value == com.pluskey.shell.ShizukuState.READY) {
+                // Not while the phone is in use: Remapt restarts as it updates. Looks again at the next check.
+                if (app.getSystemService(android.os.PowerManager::class.java).isInteractive) { p.edit().putLong("bgChecked", 0).apply(); return@launch }
+                if (autoInstall(app, rel)) return@launch
+            }
+            if (p.getString("notified", null) == rel.version) return@launch
+            p.edit().putString("notified", rel.version).apply()
+            notifyAvailable(app, rel)
+        }
+    }
+
+    /** Markdown release notes as plain text for a notification. */
+    internal fun plain(notes: String) = notes.lines().map { it.trim().removePrefix("#").removePrefix("#").removePrefix("#").trim()
+        .replace("**", "").replace(Regex("^[-*] "), "• ") }.filter { it.isNotEmpty() }.joinToString("\n")
+
+    private fun channel(ctx: Context) {
+        ctx.getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(
+            android.app.NotificationChannel(CH, "Updates", android.app.NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "When a new version of Remapt is out"
+            })
+    }
+
+    private fun openApp(ctx: Context, code: Int, extra: String): PendingIntent {
+        val i = Intent(ctx, com.pluskey.ui.MainActivity::class.java).putExtra(extra, true)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return PendingIntent.getActivity(ctx, code, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun notifyAvailable(ctx: Context, a: State.Available) {
+        val nm = ctx.getSystemService(android.app.NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return
+        channel(ctx)
+        val text = plain(a.notes).ifEmpty { "Tap to see what's new." }
+        val n = android.app.Notification.Builder(ctx, CH)
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle("Remapt ${a.version} is available")
+            .setContentText(text.lineSequence().firstOrNull().orEmpty())
+            .setStyle(android.app.Notification.BigTextStyle().bigText(text.take(600)))
+            .setContentIntent(openApp(ctx, 7301, EXTRA_SHOW))
+            .addAction(android.app.Notification.Action.Builder(null, "Update now", openApp(ctx, 7302, EXTRA_NOW)).build())
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(NOTIFY_ID, n) }
+    }
+
+    /** A tap on the update notification (MainActivity passes its intent here). */
+    fun fromNotification(ctx: Context, i: Intent?) {
+        if (i == null) return
+        val show = i.getBooleanExtra(EXTRA_SHOW, false)
+        val now = i.getBooleanExtra(EXTRA_NOW, false)
+        if (!show && !now) return
+        i.removeExtra(EXTRA_SHOW); i.removeExtra(EXTRA_NOW)
+        ctx.getSystemService(android.app.NotificationManager::class.java).cancel(NOTIFY_ID)
+        if (state.value is State.Available) { if (now) install(ctx) else prompt.value = true; return }
+        if (state.value is State.Downloading || state.value is State.Installing) return
+        // Remapt was closed since the notification: look again, then carry on.
+        afterCheck = if (now) 2 else 1
+        state.value = State.Idle
+        check(ctx, quiet = false)
+    }
+
+    /**
+     * Installs through Shizuku with no prompt, once the signature matches. True if the install was started; Remapt
+     * closes as it's replaced. The file goes in Remapt's folder on shared storage, where the shell can read it.
+     */
+    private suspend fun autoInstall(app: Context, a: State.Available): Boolean {
+        if (state.value is State.Downloading || state.value is State.Installing) return true
+        val dir = app.getExternalFilesDir("updates") ?: return false
+        val file = File(dir, "Remapt-${a.version}.apk")
+        val p = prefs(app)
+        try {
+            withContext(Dispatchers.IO) { download(a, file) }
+            if (withContext(Dispatchers.IO) { signatureProblem(app, file) } != null) { file.delete(); state.value = a; return false }
+            state.value = State.Installing(a.version)
+            p.edit().putString("autoInstalled", a.version).commit()
+            val path = com.pluskey.shell.Sh.q(file.path)
+            // Remapt as the installer, so later updates can install without a prompt even without Shizuku.
+            var out = com.pluskey.shell.ShizukuBridge.exec("pm install -r -i ${app.packageName} $path 2>&1").orEmpty()
+            if (!out.contains("Success")) out = com.pluskey.shell.ShizukuBridge.exec("pm install -r $path 2>&1").orEmpty()
+            // Still running: it didn't install (on success Android closes Remapt before this point).
+            if (!out.contains("Success")) {
+                p.edit().remove("autoInstalled").apply()
+                CrashLog.caught(app, "auto update", IllegalStateException(out.take(300)))
+                state.value = a
+                return false
+            }
+            return true
+        } catch (e: Exception) {
+            p.edit().remove("autoInstalled").apply()
+            state.value = a
+            return false
+        }
+    }
+
+    /** After Remapt was replaced by a newer version (Android tells the new copy). */
+    fun onUpdated(ctx: Context) {
+        val app = ctx.applicationContext
+        val p = prefs(app)
+        app.getExternalFilesDir("updates")?.deleteRecursively()
+        app.getSystemService(android.app.NotificationManager::class.java).cancel(NOTIFY_ID)
+        if (p.getString("autoInstalled", null) != current) return
+        p.edit().remove("autoInstalled").apply()
+        val nm = app.getSystemService(android.app.NotificationManager::class.java)
+        if (!nm.areNotificationsEnabled()) return
+        channel(app)
+        val n = android.app.Notification.Builder(app, CH)
+            .setSmallIcon(R.drawable.ic_launcher_mono)
+            .setContentTitle("Remapt was updated to $current")
+            .setContentText("Installed by itself through Shizuku.")
+            .setContentIntent(app.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
+                PendingIntent.getActivity(app, 7303, it, PendingIntent.FLAG_IMMUTABLE)
+            })
+            .setAutoCancel(true)
+            .build()
+        runCatching { nm.notify(NOTIFY_ID, n) }
     }
 
     private fun fetch(): State.Available? {

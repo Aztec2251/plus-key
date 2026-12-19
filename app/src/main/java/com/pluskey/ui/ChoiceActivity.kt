@@ -72,6 +72,8 @@ class ChoiceActivity : ComponentActivity() {
 
     companion object {
         private val pending = ConcurrentHashMap<Int, CompletableDeferred<Int?>>()
+        /** The full request, by id: the shell can only pass the id when it opens the popup. */
+        private val requests = ConcurrentHashMap<Int, Intent>()
         private val ids = AtomicInteger()
 
         suspend fun ask(ctx: Context, title: String, options: List<String>, timeoutMs: Long = 60_000): Int? =
@@ -88,9 +90,16 @@ class ChoiceActivity : ComponentActivity() {
                 .putExtra("subs", options.map { it.sub }.toTypedArray())
                 .putExtra("icons", options.map { it.icon }.toTypedArray())
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION or Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS)
+            requests[id] = i
             val svc = KeyService.instance
-            if (svc != null) svc.startIntent(i) else ctx.startActivity(i)
-            return try { withTimeoutOrNull(timeoutMs) { d.await() } } finally { pending.remove(id) }
+            when {
+                svc != null -> svc.startIntent(i)
+                // Without accessibility, Android doesn't let an app open a screen from the background, but the shell may.
+                com.pluskey.shell.ShizukuBridge.service != null -> com.pluskey.shell.ShizukuBridge.execAsync(
+                    "am start -n ${ctx.packageName}/com.pluskey.ui.ChoiceShell --ei id $id -f 0x10810000")
+                else -> ctx.startActivity(i)
+            }
+            return try { withTimeoutOrNull(timeoutMs) { d.await() } } finally { pending.remove(id); requests.remove(id) }
         }
     }
 
@@ -131,13 +140,16 @@ class ChoiceActivity : ComponentActivity() {
             window.attributes = window.attributes.apply { blurBehindRadius = 50 }
         }
         id = intent.getIntExtra("id", 0)
-        fromButton = intent.getBooleanExtra("fromButton", false)
-        big = intent.getBooleanExtra("big", false)
-        val title = intent.getStringExtra("title").orEmpty()
-        val grid = intent.getBooleanExtra("grid", false)
-        val labels = intent.getStringArrayExtra("options")?.toList().orEmpty()
-        val subs = intent.getStringArrayExtra("subs")?.toList().orEmpty()
-        val icons = intent.getStringArrayExtra("icons")?.toList().orEmpty()
+        // Opened by the shell with just the id: the rest of the request is kept here.
+        val req = requests[id] ?: intent
+        if (!pending.containsKey(id)) { finish(); return }
+        fromButton = req.getBooleanExtra("fromButton", false)
+        big = req.getBooleanExtra("big", false)
+        val title = req.getStringExtra("title").orEmpty()
+        val grid = req.getBooleanExtra("grid", false)
+        val labels = req.getStringArrayExtra("options")?.toList().orEmpty()
+        val subs = req.getStringArrayExtra("subs")?.toList().orEmpty()
+        val icons = req.getStringArrayExtra("icons")?.toList().orEmpty()
         val options = labels.mapIndexed { i, l -> Option(l, subs.getOrElse(i) { "" }, icons.getOrElse(i) { "" }) }
         if (android.os.Build.VERSION.SDK_INT >= 34) overrideActivityTransition(OVERRIDE_TRANSITION_OPEN, 0, 0)
         setContent { PlusTheme { Popup(title, options, grid) } }

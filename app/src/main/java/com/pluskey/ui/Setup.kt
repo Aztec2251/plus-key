@@ -13,6 +13,9 @@ import com.pluskey.shell.ShizukuBridge
 object Setup {
     private fun a11yComponent(ctx: Context) = ComponentName(ctx, KeyService::class.java).flattenToString()
 
+    /** The service is actually connected (not just switched on in Android's settings). */
+    fun accessibilityRunning() = KeyService.instance != null
+
     fun accessibilityOn(ctx: Context): Boolean {
         val list = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: ""
         return list.split(':').any { it.equals(a11yComponent(ctx), ignoreCase = true) }
@@ -26,8 +29,8 @@ object Setup {
 
     /** Turns the accessibility service on by writing the secure setting (no Settings screen). */
     fun enableAccessibilityDirect(ctx: Context): Boolean {
-        // Switched off on purpose with the "Remapt accessibility" toggle: leave it off.
-        if (com.pluskey.toggles.A11ySwitch.paused(ctx)) return false
+        // Switched off on purpose with the "Remapt accessibility" toggle, or buttons run on Shizuku alone: leave it off.
+        if (com.pluskey.toggles.A11ySwitch.paused(ctx) || com.pluskey.model.Store.current.shizukuOnly) return false
         if (!canWriteSecure(ctx) || accessibilityOn(ctx)) return accessibilityOn(ctx)
         val cr = ctx.contentResolver
         val cur = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()

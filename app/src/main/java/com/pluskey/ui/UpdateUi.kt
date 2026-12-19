@@ -129,9 +129,16 @@ fun UpdateCard() {
     val s by Updater.state.collectAsState()
     IconSection(R.drawable.ic_t_settings, "Updates") {
         Text("Remapt ${Updater.current}", fontWeight = FontWeight.SemiBold)
-        SwitchRow("Check for updates when I open the app", cfg.updateCheck) { v -> Store.update { it.copy(updateCheck = v) } }
-        Text("Asks GitHub for the latest release and any news from the developer when you open the app, only when you're online. Nothing about you is sent.",
+        SwitchRow("Check for updates", cfg.updateCheck) { v -> Store.update { it.copy(updateCheck = v) } }
+        Text("Asks GitHub for the latest release and any news from the developer when you open the app, and every few hours " +
+            "in the background, only when you're online. A notification tells you when there's a new version. Nothing about you is sent.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (cfg.updateCheck) {
+            SwitchRow("Install updates by themselves", cfg.autoInstallUpdates) { v -> Store.update { it.copy(autoInstallUpdates = v) } }
+            Text("Needs Shizuku. Installs while the screen is off, only once it's checked the update is signed by the same " +
+                "developer as your copy. Without Shizuku you still get the notification.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
         UpdateBody(s, banner = false)
         if (s !is Updater.State.Downloading && s !is Updater.State.Installing && s !is Updater.State.Available)
             OutlinedButton({ Updater.check(ctx) }, enabled = s !is Updater.State.Checking) { Text("Check now") }

@@ -43,6 +43,7 @@ class App : Application() {
         })
         com.pluskey.toggles.StatusIcon.refreshAll(this)
         com.pluskey.toggles.Watchdog.init(this)
+        com.pluskey.service.ButtonService.sync(this)
         com.pluskey.toggles.RefreshRate.init(this)
         com.pluskey.battery.BatteryTracker.init(this)
         // Keep the home screen widget in step with toggle states and its chosen buttons.

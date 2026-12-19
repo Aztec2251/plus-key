@@ -418,8 +418,12 @@ data class Config(
     val widgetItems: List<Action> = emptyList(),
     /** Notify (with a fix) when button access or Shizuku stops. */
     val watchdog: Boolean = true,
-    /** Check GitHub for a newer Remapt when the app opens. */
+    /** Check GitHub for a newer Remapt (when the app opens, and every few hours in the background with a notification). */
     val updateCheck: Boolean = true,
+    /** Install updates by themselves through Shizuku (signature checked first) instead of only notifying. */
+    val autoInstallUpdates: Boolean = false,
+    /** Buttons without the accessibility service: Shizuku reads them and runs the actions; a small notification keeps Remapt running. */
+    val shizukuOnly: Boolean = false,
     /** Automatic backups into [backupFolder] (a folder you picked), every [backupEveryDays], keeping [backupKeep]. */
     val autoBackup: Boolean = false,
     val backupFolder: String = "",

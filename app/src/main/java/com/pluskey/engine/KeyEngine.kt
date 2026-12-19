@@ -194,9 +194,9 @@ class KeyEngine(private val host: Host) {
                     s.longFired = true
                     s.seq = ""
                     if ((seq != "SSS" || key.tripleEnabled) && fireCode(key, seq, s.consumed)) s.holdActed = true
-                } else com.pluskey.service.KeyService.instance?.let {
+                } else {
                     // A longer pattern might follow: a light tick so the long press can be felt.
-                    com.pluskey.service.Haptics.event(it, com.pluskey.service.Haptics.Event.KEY, com.pluskey.model.HapticStyle.TICK)
+                    com.pluskey.service.Haptics.event(com.pluskey.flow.FlowEngine.app, com.pluskey.service.Haptics.Event.KEY, com.pluskey.model.HapticStyle.TICK)
                 }
             }
             s.longTask = task
@@ -258,7 +258,7 @@ class KeyEngine(private val host: Host) {
         if (flowWants) com.pluskey.flow.FlowEngine.emit("t_key", mapOf("gesture" to gesture!!.name, "state" to st))
         when {
             rule != null -> host.perform(rule)
-            flowWants -> com.pluskey.service.KeyService.instance?.let { com.pluskey.service.Haptics.event(it, com.pluskey.service.Haptics.Event.KEY) }
+            flowWants -> com.pluskey.service.Haptics.event(com.pluskey.flow.FlowEngine.app, com.pluskey.service.Haptics.Event.KEY)
             consumed && gesture != null -> host.passthrough(key, gesture)
         }
         return rule != null || flowWants
