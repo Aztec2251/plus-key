@@ -103,7 +103,7 @@ object Tour {
     class Step(val title: String, val body: String, val page: Page? = null, val target: String? = null, val menu: Boolean? = null)
 
     val steps = listOf(
-        Step("Welcome to Remapt",
+        Step("Welcome to PlusKey",
             "A quick tour of the main parts, about a minute. Tap Next to go on, or skip any step. " +
                 "Show later brings the tour back the next time you open the app. Skip all turns it off."),
         Step("Your Plus Key",
@@ -146,7 +146,7 @@ object Tour {
             "Settings → Look sets the colors, and the Button light style for every button. Backups are in Settings too.",
             page = Page.SETTINGS, target = "card:Button light", menu = false),
         Step("You're set",
-            "Thanks for trying Remapt! You can open this tour again from the menu → Tour."),
+            "Thanks for trying PlusKey! You can open this tour again from the menu → Tour."),
     )
 }
 

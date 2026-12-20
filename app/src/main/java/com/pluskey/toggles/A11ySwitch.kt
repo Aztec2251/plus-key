@@ -8,8 +8,8 @@ import com.pluskey.shell.Sh
 import kotlinx.coroutines.launch
 
 /**
- * Turns Remapt's accessibility service off and on (a toggle: @app a11y on|off|status), e.g. for banking apps
- * that refuse to open while one is on. While it's switched off here, Remapt and the watchdog don't turn it
+ * Turns PlusKey's accessibility service off and on (a toggle: @app a11y on|off|status), e.g. for banking apps
+ * that refuse to open while one is on. While it's switched off here, PlusKey and the watchdog don't turn it
  * back on by themselves.
  */
 object A11ySwitch {
@@ -21,7 +21,7 @@ object A11ySwitch {
 
     private fun component(ctx: Context) = ComponentName(ctx, KeyService::class.java).flattenToString()
 
-    /** The enabled-services list with Remapt's service added or taken out (others kept as they are). */
+    /** The enabled-services list with PlusKey's service added or taken out (others kept as they are). */
     fun withService(list: String?, service: String, on: Boolean): String {
         val rest = list.orEmpty().split(':').filter { it.isNotBlank() && !it.equals(service, ignoreCase = true) }
         return (if (on) rest + service else rest).joinToString(":")
@@ -33,7 +33,7 @@ object A11ySwitch {
         prefs(app).edit().putBoolean("paused", !on).apply()
         val next = withService(Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), component(app), on)
         val enabled = if (on || next.isNotEmpty()) "1" else "0"
-        // Directly when Remapt holds WRITE_SECURE_SETTINGS (one-tap setup grants it), otherwise through Shizuku.
+        // Directly when PlusKey holds WRITE_SECURE_SETTINGS (one-tap setup grants it), otherwise through Shizuku.
         val direct = runCatching {
             Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, next)
             Settings.Secure.putString(cr, Settings.Secure.ACCESSIBILITY_ENABLED, enabled)
@@ -72,7 +72,7 @@ object A11ySwitch {
 
     /**
      * When the service has stopped while still switched on, restarts it quietly: after a short wait (it may just be
-     * starting), and at most every 10 minutes, so Remapt never fights the system in a loop.
+     * starting), and at most every 10 minutes, so PlusKey never fights the system in a loop.
      */
     fun restartIfStopped(ctx: Context) {
         val app = ctx.applicationContext

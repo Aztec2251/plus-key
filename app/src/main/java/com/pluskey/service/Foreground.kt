@@ -7,7 +7,7 @@ import android.os.SystemClock
 
 /**
  * The app in front, without the accessibility service: the newest "app came to the front" entry in Android's usage
- * history. Needs usage access, which Remapt allows for itself through Shizuku. Null when it isn't allowed.
+ * history. Needs usage access, which PlusKey allows for itself through Shizuku. Null when it isn't allowed.
  */
 object Foreground {
     private const val LOOK_BACK_MS = 6 * 3_600_000L

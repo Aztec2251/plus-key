@@ -68,7 +68,7 @@ object AppUsage {
             android.app.AppOpsManager.MODE_ALLOWED
     }
 
-    /** Lets Remapt read usage stats, through Shizuku (no settings page to visit). */
+    /** Lets PlusKey read usage stats, through Shizuku (no settings page to visit). */
     suspend fun grantUsageAccess(ctx: Context): Boolean {
         if (hasUsageAccess(ctx)) return true
         com.pluskey.shell.ShizukuBridge.exec("appops set ${com.pluskey.shell.Sh.q(ctx.packageName)} GET_USAGE_STATS allow") ?: return false

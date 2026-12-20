@@ -306,7 +306,7 @@ object Toggles {
             statusCmd = "m=\$(settings get global private_dns_mode); [ \"\$m\" = off ] && echo PK_OFF || echo PK_ON", onMatch = "PK_ON",
         ),
         Toggle(
-            title = "Remapt accessibility", icon = TileIcon.KEYBOARD, offIcon = TileIcon.KEYBOARD_X,
+            title = "PlusKey accessibility", icon = TileIcon.KEYBOARD, offIcon = TileIcon.KEYBOARD_X,
             // Off for apps that refuse to run while an accessibility service is on (some banking apps). Key rules stop while it's off.
             onCmd = "@app a11y on", offCmd = "@app a11y off",
             statusCmd = "@app a11y status", onMatch = "on",

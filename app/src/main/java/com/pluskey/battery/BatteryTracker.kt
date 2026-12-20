@@ -58,7 +58,7 @@ data class Session(
     val totalMah get() = onMah + offMah
 }
 
-/** Records the battery in the background (as long as Remapt's accessibility service keeps it running). */
+/** Records the battery in the background (as long as PlusKey's accessibility service keeps it running). */
 object BatteryTracker {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private const val KEEP_MS = 3 * 24 * 3600_000L
@@ -165,7 +165,7 @@ object BatteryTracker {
     private fun account(a: Sample, b: Sample) {
         var cur = session.value
         // Plugging in or unplugging starts a new session; the old one is kept as "last session".
-        // Plugged in and charged while Remapt wasn't watching (the level went up with no charger seen): new session too.
+        // Plugged in and charged while PlusKey wasn't watching (the level went up with no charger seen): new session too.
         val missedCharge = !a.plugged && !b.plugged && b.level >= a.level + 3
         if (a.plugged != b.plugged || cur.startLevel < 0 || missedCharge) {
             if (cur.charging) finishMeasuring(cur)
@@ -176,7 +176,7 @@ object BatteryTracker {
         }
         val dt = (b.real - a.real).coerceAtLeast(0)
         if (cur.charging && dt > 10 * 60_000L) cur = cur.copy(broken = true)
-        if (dt > 6 * 3600_000L) { session.value = cur; return } // a gap this long (Remapt wasn't running) can't be split honestly
+        if (dt > 6 * 3600_000L) { session.value = cur; return } // a gap this long (PlusKey wasn't running) can't be split honestly
         val up = (b.up - a.up).coerceIn(0, dt)
         val dMah = if (a.charge > 0 && b.charge > 0) a.charge - b.charge else 0
         // Prefer the charge counter for finer steps; fall back to the 1% level. The counter's mAh are turned into %
@@ -439,7 +439,7 @@ object BatteryTracker {
             val perH = used / ((s.real - from.real) / 3_600_000.0)
             if (perH * 10 >= c.drainAlert) {
                 drainAlerted = true
-                notify(3, "Battery draining with the screen off", "%.1f%%/h for the last %d min. Open Remapt → Battery → Wake-up spy to see which app is keeping it awake."
+                notify(3, "Battery draining with the screen off", "%.1f%%/h for the last %d min. Open PlusKey → Battery → Wake-up spy to see which app is keeping it awake."
                     .format(perH, (s.real - from.real) / 60_000), false)
             }
         }

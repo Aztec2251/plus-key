@@ -127,7 +127,7 @@ fun BackupCard() {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             androidx.compose.material3.Button({
                 val day = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                export.launch("remapt-backup-$day.json")
+                export.launch("pluskey-backup-$day.json")
             }, Modifier.weight(1f)) { Text("Back up") }
             OutlinedButton({ import.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) }, Modifier.weight(1f)) { Text("Restore") }
         }
@@ -147,7 +147,7 @@ fun BackupCard() {
                         com.pluskey.toggles.Toggles.syncTiles(ctx)
                         com.pluskey.toggles.StatusIcon.refreshAll(ctx)
                         "Restored"
-                    } else "That file isn't a Remapt backup"
+                    } else "That file isn't a PlusKey backup"
                 }) { Text("Restore") }
             },
             dismissButton = { androidx.compose.material3.TextButton({ pendingImport = null }) { Text("Cancel") } },
@@ -307,8 +307,8 @@ fun ShizukuOnlyCard() {
         SwitchRow("Use only Shizuku for buttons", cfg.shizukuOnly) { v ->
             scope.launch { com.pluskey.service.ShizukuOnly.set(ctx, v) }
         }
-        Text("Shizuku reads your buttons and runs what they're set to, so Remapt's accessibility service can stay off " +
-            "(some apps stutter or won't open while one is on). A small notification keeps Remapt running.",
+        Text("Shizuku reads your buttons and runs what they're set to, so PlusKey's accessibility service can stay off " +
+            "(some apps stutter or won't open while one is on). A small notification keeps PlusKey running.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text("Without accessibility: a button can't replace its normal job (it still does it, with yours on top), " +
             "and per-app refresh rate, app-open triggers and the liquid glass look need accessibility. Even with this off, " +

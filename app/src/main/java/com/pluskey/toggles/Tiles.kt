@@ -66,7 +66,7 @@ abstract class ToggleTile(private val slot: Int) : TileService() {
             tile.state = if (run) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
             tile.subtitle = if (run) "Running" else "Flow"
         } else if (t == null) {
-            tile.label = "Remapt"
+            tile.label = "PlusKey"
             tile.state = Tile.STATE_UNAVAILABLE
         } else {
             tile.label = t.title

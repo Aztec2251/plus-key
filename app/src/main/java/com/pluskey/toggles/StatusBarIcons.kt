@@ -158,7 +158,7 @@ object StatusBarIcons {
 
     private suspend fun write(slots: List<String>): Boolean {
         val v = slots.joinToString(",")
-        // Directly if Remapt has been given WRITE_SECURE_SETTINGS, else through Shizuku.
+        // Directly if PlusKey has been given WRITE_SECURE_SETTINGS, else through Shizuku.
         val direct = runCatching { Settings.Secure.putString(app.contentResolver, KEY, v) }.getOrDefault(false)
         if (direct) return true
         return Toggles.exec(if (v.isEmpty()) "settings delete secure $KEY" else "settings put secure $KEY '$v'").ok

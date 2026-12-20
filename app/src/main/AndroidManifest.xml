@@ -63,7 +63,7 @@
 
     <application
         android:name=".App"
-        android:label="Remapt"
+        android:label="PlusKey"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:allowBackup="true"
@@ -81,7 +81,7 @@
         <activity-alias
             android:name=".Main"
             android:exported="true"
-            android:label="Remapt"
+            android:label="PlusKey"
             android:icon="@mipmap/ic_launcher"
             android:roundIcon="@mipmap/ic_launcher_round"
             android:targetActivity=".ui.MainActivity">
@@ -133,7 +133,7 @@
         <service
             android:name=".service.KeyService"
             android:exported="true"
-            android:label="Remapt"
+            android:label="PlusKey"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -155,7 +155,7 @@
         <service
             android:name=".service.MediaListener"
             android:exported="true"
-            android:label="Remapt media access"
+            android:label="PlusKey media access"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
@@ -167,7 +167,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_t_power"
-            android:label="Remapt toggle 1"
+            android:label="PlusKey toggle 1"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -180,7 +180,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_t_power"
-            android:label="Remapt toggle 2"
+            android:label="PlusKey toggle 2"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -193,7 +193,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_t_power"
-            android:label="Remapt toggle 3"
+            android:label="PlusKey toggle 3"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -206,7 +206,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_t_power"
-            android:label="Remapt toggle 4"
+            android:label="PlusKey toggle 4"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -219,7 +219,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_t_power"
-            android:label="Remapt toggle 5"
+            android:label="PlusKey toggle 5"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -232,7 +232,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_t_power"
-            android:label="Remapt toggle 6"
+            android:label="PlusKey toggle 6"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -245,7 +245,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_t_power"
-            android:label="Remapt toggle 7"
+            android:label="PlusKey toggle 7"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -258,7 +258,7 @@
             android:enabled="false"
             android:exported="true"
             android:icon="@drawable/ic_t_power"
-            android:label="Remapt toggle 8"
+            android:label="PlusKey toggle 8"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />
@@ -268,7 +268,7 @@
 
         <receiver android:name=".flow.AlarmReceiver" android:exported="false" />
         <receiver android:name=".toggles.WatchdogReceiver" android:exported="false" />
-        <receiver android:name=".ui.PlusWidget" android:exported="false" android:label="Remapt">
+        <receiver android:name=".ui.PlusWidget" android:exported="false" android:label="PlusKey">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

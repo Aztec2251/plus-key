@@ -61,7 +61,7 @@ private const val PREVIEW = 20_000
 
 fun copyText(ctx: Context, text: String, what: String = "Copied") {
     val cm = ctx.getSystemService(ClipboardManager::class.java)
-    cm.setPrimaryClip(ClipData.newPlainText("Remapt terminal", text))
+    cm.setPrimaryClip(ClipData.newPlainText("PlusKey terminal", text))
     // Android 13+ shows its own confirmation.
     if (Build.VERSION.SDK_INT < 33) Toast.makeText(ctx, what, Toast.LENGTH_SHORT).show()
 }
@@ -197,7 +197,7 @@ fun TerminalScreen() {
                     OutlinedButton({ Terminal.setFont(font + 1) }) { Text("A+") }
                 }
                 SwitchRow("Wrap long lines", wrap) { Terminal.setWrap(it) }
-                OutlinedButton({ save.launch("remapt-terminal.txt") }, Modifier.fillMaxWidth(), enabled = entries.any { !it.running }) {
+                OutlinedButton({ save.launch("pluskey-terminal.txt") }, Modifier.fillMaxWidth(), enabled = entries.any { !it.running }) {
                     Text("Save all output to a file")
                 }
             }

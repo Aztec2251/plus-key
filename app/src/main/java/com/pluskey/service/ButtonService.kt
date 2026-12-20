@@ -19,8 +19,8 @@ import com.pluskey.shell.ShizukuBridge
 import com.pluskey.toggles.A11ySwitch
 
 /**
- * Shizuku-only mode: keeps Remapt running (with a quiet notification) so the buttons, read through Shizuku, keep
- * working without the accessibility service. Without it, Android would freeze or close Remapt in the background.
+ * Shizuku-only mode: keeps PlusKey running (with a quiet notification) so the buttons, read through Shizuku, keep
+ * working without the accessibility service. Without it, Android would freeze or close PlusKey in the background.
  */
 class ButtonService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
@@ -28,7 +28,7 @@ class ButtonService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CH, "Buttons without accessibility", NotificationManager.IMPORTANCE_MIN).apply {
-            description = "Keeps Remapt running so your buttons work through Shizuku"
+            description = "Keeps PlusKey running so your buttons work through Shizuku"
             setShowBadge(false)
         })
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
@@ -37,7 +37,7 @@ class ButtonService : Service() {
         val n = Notification.Builder(this, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
             .setContentTitle("Buttons are on")
-            .setContentText("Remapt is listening for your buttons through Shizuku.")
+            .setContentText("PlusKey is listening for your buttons through Shizuku.")
             .setContentIntent(open)
             .setOngoing(true)
             .build()
@@ -50,7 +50,7 @@ class ButtonService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        // Started as a foreground service, it must go to the foreground before it may stop (or Android closes Remapt).
+        // Started as a foreground service, it must go to the foreground before it may stop (or Android closes PlusKey).
         if (!Store.current.shizukuOnly) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); return START_NOT_STICKY }
         ShizukuBridge.refresh()
         return START_STICKY
@@ -66,7 +66,7 @@ class ButtonService : Service() {
             val i = Intent(app, ButtonService::class.java)
             if (Store.current.shizukuOnly) {
                 // Android only lets this start from the background in some cases (after boot, after an update, or
-                // when Remapt has no battery limits); otherwise it starts the next time Remapt is opened.
+                // when PlusKey has no battery limits); otherwise it starts the next time PlusKey is opened.
                 runCatching { app.startForegroundService(i) }.onFailure { CrashLog.caught(app, "start button service", it) }
             } else runCatching { app.stopService(i) }
         }

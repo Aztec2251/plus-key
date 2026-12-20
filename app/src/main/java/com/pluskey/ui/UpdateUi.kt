@@ -47,14 +47,14 @@ fun UpdateBanner() {
     if (a != null && prompt) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { Updater.later(ctx) },
-            title = { Text("Remapt ${a.version} is out") },
+            title = { Text("PlusKey ${a.version} is out") },
             text = {
                 Column(Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("You have ${Updater.current}." + if (a.size > 0) " Download %.1f MB.".format(a.size / 1_048_576.0) else "",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text("What's new", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                     Text(richText(a.notes.trim().ifBlank { "No summary for this release." }), style = MaterialTheme.typography.bodyMedium)
-                    if (!Updater.canInstall(ctx)) Text("Android will first ask you to allow Remapt to install apps (once).",
+                    if (!Updater.canInstall(ctx)) Text("Android will first ask you to allow PlusKey to install apps (once).",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             },
@@ -85,11 +85,11 @@ private fun UpdateBody(s: Updater.State, banner: Boolean) {
     val ctx = LocalContext.current
     when (s) {
         is Updater.State.Available -> {
-            Text("Remapt ${s.version} is available", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text("PlusKey ${s.version} is available", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             if (s.version == Updater.skipped(ctx)) Text("You chose not to be reminded about this version.", style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(richText(s.notes.trim().ifBlank { "No summary for this release." }), style = MaterialTheme.typography.bodySmall)
-            if (!Updater.canInstall(ctx)) Text("First allow Remapt to install apps — Android asks once, then come back and tap Update now.",
+            if (!Updater.canInstall(ctx)) Text("First allow PlusKey to install apps — Android asks once, then come back and tap Update now.",
                 style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilledTonalButton({
@@ -99,10 +99,10 @@ private fun UpdateBody(s: Updater.State, banner: Boolean) {
             }
         }
         is Updater.State.Downloading -> {
-            Text("Downloading Remapt ${s.version}… ${(s.progress * 100).toInt()}%", fontWeight = FontWeight.SemiBold)
+            Text("Downloading PlusKey ${s.version}… ${(s.progress * 100).toInt()}%", fontWeight = FontWeight.SemiBold)
             LinearProgressIndicator({ s.progress }, Modifier.fillMaxWidth())
         }
-        is Updater.State.Installing -> Text("Installing Remapt ${s.version}… confirm on the next screen. The app restarts when it's done.",
+        is Updater.State.Installing -> Text("Installing PlusKey ${s.version}… confirm on the next screen. The app restarts when it's done.",
             fontWeight = FontWeight.SemiBold)
         is Updater.State.Failed -> {
             Text(s.message, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
@@ -128,7 +128,7 @@ fun UpdateCard() {
     val cfg by Store.config.collectAsState()
     val s by Updater.state.collectAsState()
     IconSection(R.drawable.ic_t_settings, "Updates") {
-        Text("Remapt ${Updater.current}", fontWeight = FontWeight.SemiBold)
+        Text("PlusKey ${Updater.current}", fontWeight = FontWeight.SemiBold)
         SwitchRow("Check for updates", cfg.updateCheck) { v -> Store.update { it.copy(updateCheck = v) } }
         Text("Asks GitHub for the latest release and any news from the developer when you open the app, and every few hours " +
             "in the background, only when you're online. A notification tells you when there's a new version. Nothing about you is sent.",

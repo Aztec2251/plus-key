@@ -89,7 +89,7 @@ object KeyHub {
             val v = app.getSystemService(android.os.VibratorManager::class.java).defaultVibrator
             v.vibrate(android.os.VibrationEffect.createWaveform(longArrayOf(0, 400, 150, 400, 150, 700), -1))
         }
-        android.widget.Toast.makeText(app, "Remapt: all button remaps are off. Turn them back on from the Plus Key page.",
+        android.widget.Toast.makeText(app, "PlusKey: all button remaps are off. Turn them back on from the Plus Key page.",
             android.widget.Toast.LENGTH_LONG).show()
     }
 

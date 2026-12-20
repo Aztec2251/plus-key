@@ -56,7 +56,7 @@ object Store {
     /** Everything (toggles, flows, keys, settings) as JSON, for backups. */
     fun export(): String = Json { encodeDefaults = true; prettyPrint = true }.encodeToString(Config.serializer(), current)
 
-    /** Replaces everything with a backup; false if the text isn't a Remapt backup. */
+    /** Replaces everything with a backup; false if the text isn't a PlusKey backup. */
     fun import(text: String): Boolean {
         val c = runCatching { json.decodeFromString(Config.serializer(), text) }.getOrNull() ?: return false
         update { c }

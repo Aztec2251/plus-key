@@ -14,14 +14,14 @@ import java.net.URL
 import java.time.LocalDate
 
 /**
- * Messages from the developer, without an update. Remapt reads `announcement.md` from the repo when it opens
+ * Messages from the developer, without an update. PlusKey reads `announcement.md` from the repo when it opens
  * and shows it once. The first line is the announcement's number: a higher number than the last one seen is
  * a new announcement; editing the text without changing the number fixes it quietly.
  *
  * ```
  * 3
  * # Title
- * button: Try it | apps        (optional: a page of Remapt, or a link)
+ * button: Try it | apps        (optional: a page of PlusKey, or a link)
  * until: 2027-01-31            (optional: stop showing it after this day)
  * The message. **bold** and [links](https://…) work.
  * ```
@@ -36,7 +36,7 @@ object Announcements {
         val title: String,
         val body: String,
         val buttonLabel: String? = null,
-        /** A page of Remapt (its name, e.g. "apps" or "App management") or an http(s) link. */
+        /** A page of PlusKey (its name, e.g. "apps" or "App management") or an http(s) link. */
         val buttonTarget: String? = null,
         val until: LocalDate? = null,
     )
@@ -99,7 +99,7 @@ object Announcements {
     private fun fetch(): String {
         val c = (URL(URL_TEXT).openConnection() as HttpURLConnection).apply {
             connectTimeout = 10_000; readTimeout = 15_000
-            setRequestProperty("User-Agent", "Remapt")
+            setRequestProperty("User-Agent", "PlusKey")
             useCaches = false
         }
         try {

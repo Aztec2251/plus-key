@@ -39,7 +39,7 @@ import com.pluskey.Announcements
 import com.pluskey.R
 import com.pluskey.Updater
 
-/** A page of Remapt named by an announcement's button ("apps", "Battery", "App management"…). */
+/** A page of PlusKey named by an announcement's button ("apps", "Battery", "App management"…). */
 fun pageNamed(t: String): Page? =
     Page.entries.firstOrNull { (it.name.equals(t, true) || it.label.equals(t, true)) && it.available }
 
@@ -111,7 +111,7 @@ object Feedback {
     const val EMAIL = "Sumdev.414@gmail.com"
 
     /** Filled in below the message so the version and phone don't have to be asked for. */
-    fun details() = "Remapt ${Updater.current}\n" +
+    fun details() = "PlusKey ${Updater.current}\n" +
         "Phone: ${Build.MANUFACTURER} ${Build.MODEL}\n" +
         "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})"
 
@@ -131,7 +131,7 @@ object Feedback {
     }
 
     fun send(ctx: Context, kind: String) {
-        val subject = "Remapt $kind (${Updater.current})"
+        val subject = "PlusKey $kind (${Updater.current})"
         val extra = if (kind == "bug report") "\n${diagnostics(ctx)}" else ""
         val body = "\n\n\n---\n${details()}$extra"
         val uri = Uri.parse("mailto:$EMAIL?subject=${Uri.encode(subject)}&body=${Uri.encode(body)}")
@@ -147,7 +147,7 @@ object Feedback {
     }
 
     fun copy(ctx: Context) {
-        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Remapt feedback", EMAIL))
+        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("PlusKey feedback", EMAIL))
     }
 }
 
@@ -157,7 +157,7 @@ object Feedback {
 fun FeedbackCard() {
     val ctx = LocalContext.current
     IconSection(R.drawable.ic_t_message, "Feedback") {
-        Text("Found a bug or have an idea? Send an email. Your Remapt version and phone model are added at the bottom; " +
+        Text("Found a bug or have an idea? Send an email. Your PlusKey version and phone model are added at the bottom; " +
             "you can attach screenshots in your email app.", style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

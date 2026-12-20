@@ -17,7 +17,7 @@ import java.net.URL
 
 /**
  * The Universal Debloat List from the Universal Debloater Alliance's UAD-ng project: what each package is
- * and how safe it is to remove. Never shipped inside Remapt: it's downloaded from their GitHub only after
+ * and how safe it is to remove. Never shipped inside PlusKey: it's downloaded from their GitHub only after
  * the user agrees, then kept in app storage.
  */
 object Uad {
@@ -97,10 +97,10 @@ object Uad {
         }
     }
 
-    /** At most once an hour, so opening Remapt often doesn't keep downloading 1.6 MB. */
+    /** At most once an hour, so opening PlusKey often doesn't keep downloading 1.6 MB. */
     private const val AUTO_MS = 3_600_000L
 
-    /** Opening Remapt keeps the list current. */
+    /** Opening PlusKey keeps the list current. */
     fun autoRefresh(ctx: Context) {
         if (!com.pluskey.Features.appManagement || !accepted(ctx)) return
         if (System.currentTimeMillis() - fetchedAt(ctx) < AUTO_MS && downloaded(ctx)) return
@@ -118,7 +118,7 @@ object Uad {
     fun downloaded(ctx: Context) = file(ctx).isFile
     /** When the list itself last changed on GitHub (0 = unknown). */
     fun listDate(ctx: Context) = prefs(ctx).getLong("list_date", 0)
-    /** When Remapt downloaded it. */
+    /** When PlusKey downloaded it. */
     fun fetchedAt(ctx: Context) = prefs(ctx).getLong("fetched", 0)
 
     /** Loads the saved copy, if there is one. */
@@ -151,7 +151,7 @@ object Uad {
     private fun get(url: String): String {
         val c = (URL(url).openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = true; connectTimeout = 15_000; readTimeout = 30_000
-            setRequestProperty("User-Agent", "Remapt")
+            setRequestProperty("User-Agent", "PlusKey")
         }
         try {
             if (c.responseCode !in 200..299) error("HTTP ${c.responseCode}")

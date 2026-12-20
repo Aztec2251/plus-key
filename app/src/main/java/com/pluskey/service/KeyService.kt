@@ -34,7 +34,7 @@ class KeyService : AccessibilityService(), Media.Host {
     // An error in any action must never crash the service (Android would switch it off).
     private val scope = CoroutineScope(
         SupervisorJob() + Dispatchers.Main.immediate +
-            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.w("Remapt", "action failed", e) },
+            kotlinx.coroutines.CoroutineExceptionHandler { _, e -> android.util.Log.w("PlusKey", "action failed", e) },
     )
     private lateinit var lockMedia: LockMedia
     private val screenOn = object : android.content.BroadcastReceiver() {
@@ -74,7 +74,7 @@ class KeyService : AccessibilityService(), Media.Host {
 
     override fun onServiceConnected() {
         instance = this
-        // Back on (from the toggle, Android's settings or anywhere else): Remapt may keep it on again.
+        // Back on (from the toggle, Android's settings or anywhere else): PlusKey may keep it on again.
         com.pluskey.toggles.A11ySwitch.clearPause(this)
         audio = getSystemService(AudioManager::class.java)
         media = Media(this, this)

@@ -64,7 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * The Find a setting wizard's state. Kept outside the screen: the user leaves Remapt for the Settings app
+ * The Find a setting wizard's state. Kept outside the screen: the user leaves PlusKey for the Settings app
  * between steps, and nothing should be lost if the page is rebuilt meanwhile.
  */
 internal object Finder {
@@ -94,9 +94,9 @@ internal object Finder {
     var noiseDone by mutableIntStateOf(0)
     var message by mutableStateOf<String?>(null)
     var match by mutableStateOf(SettingsDiff.Match.NONE)
-    /** What Remapt saw, shown with the results so a miss can be understood. */
+    /** What PlusKey saw, shown with the results so a miss can be understood. */
     var report by mutableStateOf("")
-    /** Remapt was left while it was learning what changes by itself: that check has to start over. */
+    /** PlusKey was left while it was learning what changes by itself: that check has to start over. */
     var interrupted = false
     var optionReturns by mutableIntStateOf(0)
     val found = mutableStateListOf<Found>()
@@ -107,7 +107,7 @@ internal object Finder {
     var noise: Set<Key> = emptySet()
     var base: Map<Key, String> = emptyMap()
     var changed: Map<Key, String> = emptyMap()
-    /** Set when Remapt goes to the background during a step that waits for the user. */
+    /** Set when PlusKey goes to the background during a step that waits for the user. */
     var left = false
 
     /** On the results page, coming back from Settings adds the option that was set there. */
@@ -152,7 +152,7 @@ internal object Finder {
                 }
                 // A change made now would be taken for noise and ignored later, so start over.
                 if (!interrupted || ++tries >= 3) break
-                message = "You left Remapt before it was ready, so it's checking again. Wait for step 3 before changing anything."
+                message = "You left PlusKey before it was ready, so it's checking again. Wait for step 3 before changing anything."
             }
             noise = SettingsDiff.noise(snaps)
             base = snaps.last()
@@ -250,19 +250,19 @@ private fun FindSettingWizard() {
                 Text("Step ${step.n + 1} of 5", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 when (step) {
                     Finder.Step.INTRO -> {
-                        Text("Turn almost any switch or option in your phone's Settings app into a Remapt toggle.")
-                        Text("First Remapt watches the settings for a few seconds while you do nothing, to learn which ones change by " +
-                            "themselves. Then you change the setting and change it back, and Remapt finds the one that followed you.",
+                        Text("Turn almost any switch or option in your phone's Settings app into a PlusKey toggle.")
+                        Text("First PlusKey watches the settings for a few seconds while you do nothing, to learn which ones change by " +
+                            "themselves. Then you change the setting and change it back, and PlusKey finds the one that followed you.",
                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Finder.Step.NOISE -> {
                         Text("Learning what changes by itself… don't touch anything for a moment.")
                         LinearProgressIndicator({ Finder.noiseDone / 2f }, Modifier.fillMaxWidth())
-                        Text("Snapshot ${Finder.noiseDone} of 2. Stay in Remapt until it asks you to change the setting.",
+                        Text("Snapshot ${Finder.noiseDone} of 2. Stay in PlusKey until it asks you to change the setting.",
                             style = MaterialTheme.typography.bodySmall)
                     }
-                    Finder.Step.CHANGE -> WaitStep("Change the setting in your phone's Settings app, then come back to Remapt.", ctx)
-                    Finder.Step.BACK -> WaitStep("Now change it back to how it was, then come back to Remapt.", ctx)
+                    Finder.Step.CHANGE -> WaitStep("Change the setting in your phone's Settings app, then come back to PlusKey.", ctx)
+                    Finder.Step.BACK -> WaitStep("Now change it back to how it was, then come back to PlusKey.", ctx)
                     Finder.Step.RESULTS -> Results(ctx, ::close)
                 }
                 if (Finder.busy && step != Finder.Step.NOISE) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -290,7 +290,7 @@ private fun OpenSettings(ctx: Context) {
 @Composable
 private fun WaitStep(text: String, ctx: Context) {
     Text(text, fontWeight = FontWeight.SemiBold)
-    Text("Remapt notices when you come back. If you changed it without leaving (split screen, quick settings), tap I changed it.",
+    Text("PlusKey notices when you come back. If you changed it without leaving (split screen, quick settings), tap I changed it.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     OpenSettings(ctx)
 }
@@ -302,7 +302,7 @@ private fun Results(ctx: Context, close: () -> Unit) {
     var testing by remember { mutableStateOf<Pair<Finder.Found, String?>?>(null) }
     if (Finder.found.isEmpty()) {
         Text("No setting followed your changes.", fontWeight = FontWeight.SemiBold)
-        Text("Some features don't keep their state anywhere Remapt can read and change (the settings store, system " +
+        Text("Some features don't keep their state anywhere PlusKey can read and change (the settings store, system " +
             "properties, device config, overlays and app on/off states), so they can't be found this way. Try again, making the change in the Settings app " +
             "itself, or use a toggle with your own command.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -312,7 +312,7 @@ private fun Results(ctx: Context, close: () -> Unit) {
     Text(if (Finder.found.size == 1) "Found it." else "These ${Finder.found.size} settings followed your changes. Pick one and test it.",
         fontWeight = FontWeight.SemiBold)
     when (Finder.match) {
-        SettingsDiff.Match.EXACT_NOISY -> "These also changed by themselves while Remapt was getting ready, so test before you keep one."
+        SettingsDiff.Match.EXACT_NOISY -> "These also changed by themselves while PlusKey was getting ready, so test before you keep one."
         SettingsDiff.Match.CLOSE -> "None went back exactly to how they were, so these are the closest matches."
         SettingsDiff.Match.ONE_WAY -> "These changed when you changed the setting but didn't change back. Test them to see if one is it."
         else -> null
@@ -454,7 +454,7 @@ private fun PickedCard(ctx: Context, f: Finder.Found, close: () -> Unit, onTest:
             title = { Text("Custom value") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Only add a value if you know this setting accepts it. Your phone may ignore values it doesn't " +
-                    "accept, so Remapt can't promise a typed-in value will work. Use Test to check it.",
+                    "accept, so PlusKey can't promise a typed-in value will work. Use Test to check it.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 OutlinedTextField(value, { value = it }, singleLine = true, label = { Text("Value") })
                 OutlinedTextField(name, { name = it.take(24) }, singleLine = true, label = { Text("Name (optional)") })
@@ -500,7 +500,7 @@ private fun CandidatePills() {
     }
 }
 
-/** What Remapt read and saw change, in small print. */
+/** What PlusKey read and saw change, in small print. */
 @Composable
 private fun Report() {
     if (Finder.report.isNotBlank()) Text(Finder.report.trim(), style = MaterialTheme.typography.labelSmall,

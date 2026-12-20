@@ -13,7 +13,7 @@ object CrashLog {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             runCatching {
                 file(app).writeText(
-                    "Remapt ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · " +
+                    "PlusKey ${BuildConfig.VERSION_NAME} · Android ${android.os.Build.VERSION.RELEASE} · " +
                         "${android.os.Build.MODEL}\n${java.util.Date()}\nThread: ${t.name}\n\n${e.stackTraceToString()}"
                 )
             }
@@ -25,7 +25,7 @@ object CrashLog {
 
     /** An error that was caught (nothing crashed), kept so a bug report can include it. */
     fun caught(ctx: Context, where: String, e: Throwable) {
-        android.util.Log.w("Remapt", "$where failed", e)
+        android.util.Log.w("PlusKey", "$where failed", e)
         runCatching {
             errorFile(ctx.applicationContext).writeText("${java.util.Date()} · $where\n${e.stackTraceToString().lines().take(14).joinToString("\n")}")
         }

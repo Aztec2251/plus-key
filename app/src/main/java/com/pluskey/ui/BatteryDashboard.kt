@@ -344,7 +344,7 @@ fun BatteryDashboard() {
                 Small(when {
                     now != null -> "Measuring this charge: ~$now mAh so far"
                     session.charging && !session.broken -> "Measuring this charge… +${session.measuredSteps}% so far"
-                    else -> "Not measured yet. Charge by 20% or more and Remapt measures it."
+                    else -> "Not measured yet. Charge by 20% or more and PlusKey measures it."
                 })
             } else {
                 val hp = (full * 100 / design).coerceAtMost(100)
@@ -537,7 +537,7 @@ private fun HealthDetail() {
     val session by BatteryTracker.session.collectAsState()
     val full = BatteryTracker.estimatedFullMah()
     val now = remember(tick) { BatteryTracker.measuringNow() }
-    DetailTitle("Battery health", "How much charge the battery holds now compared with new, measured by Remapt.")
+    DetailTitle("Battery health", "How much charge the battery holds now compared with new, measured by PlusKey.")
     TwoUp({ m ->
         Tile("Measured capacity", m) {
             Big(full?.toString() ?: "—", "mAh")
@@ -545,12 +545,12 @@ private fun HealthDetail() {
         }
     }, { m -> Tile("Design", m) { Big("$design", "mAh"); Small(if (cfg.battery.designMah > 0) "Your setting" else "From the phone's specs") } })
     Tile("How it's measured", Modifier.fillMaxWidth()) {
-        Small("While you charge, Remapt reads the current going into the battery every 20 seconds and adds it up " +
+        Small("While you charge, PlusKey reads the current going into the battery every 20 seconds and adds it up " +
             "(mA × time = mAh). Between two whole-% steps the battery took exactly that share of its capacity, so: " +
             "capacity = mAh added ÷ % gained × 100. It only counts between 5% and 95%, and only charges of 20% or more.",
             MaterialTheme.colorScheme.onSurface)
         Small(when {
-            session.charging && session.broken -> "This charge can't be used: Remapt missed readings for over 10 minutes."
+            session.charging && session.broken -> "This charge can't be used: PlusKey missed readings for over 10 minutes."
             session.charging && now != null -> "This charge so far: ~$now mAh over ${session.measuredSteps}% (needs 20%)."
             session.charging -> "This charge: +${session.measuredSteps}% measured so far (needs 20%)."
             else -> "Next measurement starts when you plug in."
@@ -575,7 +575,7 @@ private fun HealthDetail() {
     BatteryTracker.phoneFigureMah()?.let { p ->
         Tile("For comparison: the phone's own figure", Modifier.fillMaxWidth()) {
             Small("The charge the phone reports, divided by the % it shows, comes to about $p mAh. That's the phone's " +
-                "estimate, not Remapt's measurement.", MaterialTheme.colorScheme.onSurface)
+                "estimate, not PlusKey's measurement.", MaterialTheme.colorScheme.onSurface)
         }
     }
     Tile("From the battery chip", Modifier.fillMaxWidth()) {
@@ -672,7 +672,7 @@ private fun NightsDetail() {
     val tick by BatteryTracker.tick.collectAsState()
     val nights = remember(tick / 10) { BatteryTracker.nights() }
     DetailTitle("Screen-off stretches", "Every 2+ hour stretch with the screen off in the last 3 days, newest first.")
-    if (nights.isEmpty()) Small("None yet. Remapt needs to be running through one.")
+    if (nights.isEmpty()) Small("None yet. PlusKey needs to be running through one.")
     val fmt = java.text.SimpleDateFormat("EEE HH:mm", java.util.Locale.getDefault())
     nights.forEach { n ->
         Tile(fmt.format(java.util.Date(n.from.t)) + " → " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(n.to.t)),
@@ -695,7 +695,7 @@ private fun NightsDetail() {
 private fun AlertsDetail() {
     val cfg by Store.config.collectAsState()
     fun save(f: (BatteryCfg) -> BatteryCfg) = Store.update { it.copy(battery = f(it.battery)) }
-    DetailTitle("Alerts", "Notifications from Remapt. Set any to 0 to turn it off.")
+    DetailTitle("Alerts", "Notifications from PlusKey. Set any to 0 to turn it off.")
     IconSection(com.pluskey.R.drawable.ic_t_charging, "Charged to") {
         PercentSlider("Alert at", cfg.battery.chargeAlert, 0..100, "%") { v -> save { it.copy(chargeAlert = v) } }
         Small("Unplugging around 80% is easier on the battery than charging to 100% every time.")

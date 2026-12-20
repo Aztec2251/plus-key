@@ -28,7 +28,7 @@ import java.security.MessageDigest
 
 /**
  * Updates from GitHub: checks the latest release when the app opens, and every few hours in the background (a
- * notification says when there's one, even if Remapt hasn't been opened). Downloads its PlusKey.apk, makes sure it's
+ * notification says when there's one, even if PlusKey hasn't been opened). Downloads its PlusKey.apk, makes sure it's
  * signed with the same key as this copy, and hands it to Android's installer (you confirm once), or, with
  * "Install updates by themselves" on, installs it through Shizuku while the screen is off.
  */
@@ -37,7 +37,7 @@ object Updater {
     private const val API = "https://api.github.com/repos/$REPO/releases/latest"
     const val PAGE = "https://github.com/$REPO/releases/latest"
     private const val SNOOZE_MS = 24 * 3_600_000L
-    /** Remapt keeps running in the background, so "on open" means every time the app comes to the front. */
+    /** PlusKey keeps running in the background, so "on open" means every time the app comes to the front. */
     private const val RECHECK_MS = 15 * 60_000L
     private var lastAuto = 0L
     private const val ACTION_INSTALLED = "com.pluskey.UPDATE_STATUS"
@@ -148,7 +148,7 @@ object Updater {
             if (!newer(rel.version, current) || !wanted(app, rel.version)) return@launch
             if (state.value is State.Idle || state.value is State.UpToDate) state.value = rel
             if (Store.current.autoInstallUpdates && com.pluskey.shell.ShizukuBridge.state.value == com.pluskey.shell.ShizukuState.READY) {
-                // Not while the phone is in use: Remapt restarts as it updates. Looks again at the next check.
+                // Not while the phone is in use: PlusKey restarts as it updates. Looks again at the next check.
                 if (app.getSystemService(android.os.PowerManager::class.java).isInteractive) { p.edit().putLong("bgChecked", 0).apply(); return@launch }
                 if (autoInstall(app, rel)) return@launch
             }
@@ -165,7 +165,7 @@ object Updater {
     private fun channel(ctx: Context) {
         ctx.getSystemService(android.app.NotificationManager::class.java).createNotificationChannel(
             android.app.NotificationChannel(CH, "Updates", android.app.NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "When a new version of Remapt is out"
+                description = "When a new version of PlusKey is out"
             })
     }
 
@@ -182,7 +182,7 @@ object Updater {
         val text = plain(a.notes).ifEmpty { "Tap to see what's new." }
         val n = android.app.Notification.Builder(ctx, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
-            .setContentTitle("Remapt ${a.version} is available")
+            .setContentTitle("PlusKey ${a.version} is available")
             .setContentText(text.lineSequence().firstOrNull().orEmpty())
             .setStyle(android.app.Notification.BigTextStyle().bigText(text.take(600)))
             .setContentIntent(openApp(ctx, 7301, EXTRA_SHOW))
@@ -202,20 +202,20 @@ object Updater {
         ctx.getSystemService(android.app.NotificationManager::class.java).cancel(NOTIFY_ID)
         if (state.value is State.Available) { if (now) install(ctx) else prompt.value = true; return }
         if (state.value is State.Downloading || state.value is State.Installing) return
-        // Remapt was closed since the notification: look again, then carry on.
+        // PlusKey was closed since the notification: look again, then carry on.
         afterCheck = if (now) 2 else 1
         state.value = State.Idle
         check(ctx, quiet = false)
     }
 
     /**
-     * Installs through Shizuku with no prompt, once the signature matches. True if the install was started; Remapt
-     * closes as it's replaced. The file goes in Remapt's folder on shared storage, where the shell can read it.
+     * Installs through Shizuku with no prompt, once the signature matches. True if the install was started; PlusKey
+     * closes as it's replaced. The file goes in PlusKey's folder on shared storage, where the shell can read it.
      */
     private suspend fun autoInstall(app: Context, a: State.Available): Boolean {
         if (state.value is State.Downloading || state.value is State.Installing) return true
         val dir = app.getExternalFilesDir("updates") ?: return false
-        val file = File(dir, "Remapt-${a.version}.apk")
+        val file = File(dir, "PlusKey-${a.version}.apk")
         val p = prefs(app)
         try {
             withContext(Dispatchers.IO) { download(a, file) }
@@ -223,10 +223,10 @@ object Updater {
             state.value = State.Installing(a.version)
             p.edit().putString("autoInstalled", a.version).commit()
             val path = com.pluskey.shell.Sh.q(file.path)
-            // Remapt as the installer, so later updates can install without a prompt even without Shizuku.
+            // PlusKey as the installer, so later updates can install without a prompt even without Shizuku.
             var out = com.pluskey.shell.ShizukuBridge.exec("pm install -r -i ${app.packageName} $path 2>&1").orEmpty()
             if (!out.contains("Success")) out = com.pluskey.shell.ShizukuBridge.exec("pm install -r $path 2>&1").orEmpty()
-            // Still running: it didn't install (on success Android closes Remapt before this point).
+            // Still running: it didn't install (on success Android closes PlusKey before this point).
             if (!out.contains("Success")) {
                 p.edit().remove("autoInstalled").apply()
                 CrashLog.caught(app, "auto update", IllegalStateException(out.take(300)))
@@ -241,7 +241,7 @@ object Updater {
         }
     }
 
-    /** After Remapt was replaced by a newer version (Android tells the new copy). */
+    /** After PlusKey was replaced by a newer version (Android tells the new copy). */
     fun onUpdated(ctx: Context) {
         val app = ctx.applicationContext
         val p = prefs(app)
@@ -254,7 +254,7 @@ object Updater {
         channel(app)
         val n = android.app.Notification.Builder(app, CH)
             .setSmallIcon(R.drawable.ic_launcher_mono)
-            .setContentTitle("Remapt was updated to $current")
+            .setContentTitle("PlusKey was updated to $current")
             .setContentText("Installed by itself through Shizuku.")
             .setContentIntent(app.packageManager.getLaunchIntentForPackage(app.packageName)?.let {
                 PendingIntent.getActivity(app, 7303, it, PendingIntent.FLAG_IMMUTABLE)
@@ -308,7 +308,7 @@ object Updater {
 
     fun skipped(ctx: Context) = prefs(ctx).getString("skipped", null)
 
-    /** Android needs "Install unknown apps" allowed for Remapt before it can install its own update. */
+    /** Android needs "Install unknown apps" allowed for PlusKey before it can install its own update. */
     fun canInstall(ctx: Context) = ctx.packageManager.canRequestPackageInstalls()
 
     fun allowInstallIntent(ctx: Context) =
@@ -370,12 +370,12 @@ object Updater {
         val pm = ctx.packageManager
         val flags = PackageManager.GET_SIGNING_CERTIFICATES
         val new = pm.getPackageArchiveInfo(file.path, flags) ?: return "The download isn't a valid app. Try again."
-        if (new.packageName != ctx.packageName) return "The download isn't Remapt."
+        if (new.packageName != ctx.packageName) return "The download isn't PlusKey."
         val mine = certs(pm.getPackageInfo(ctx.packageName, flags).signingInfo?.apkContentsSigners)
         val theirs = certs(new.signingInfo?.apkContentsSigners)
         return if (mine.isNotEmpty() && mine == theirs) null
-        else "This update is signed with a different key than your copy of Remapt, so Android won't install it over it. " +
-            "Back up your settings (Settings → Backup), uninstall Remapt and install it from GitHub."
+        else "This update is signed with a different key than your copy of PlusKey, so Android won't install it over it. " +
+            "Back up your settings (Settings → Backup), uninstall PlusKey and install it from GitHub."
     }
 
     private fun commit(ctx: Context, file: File) {

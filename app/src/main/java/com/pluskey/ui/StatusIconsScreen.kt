@@ -77,7 +77,7 @@ fun StatusIconsScreen() {
         }
         Hint("Wi-Fi counts as connected when the phone is actually using it. Joined but with no internet (so it's on mobile data) counts as on.")
         if (usesBt && !btOk) {
-            Hint("To tell whether a Bluetooth device is connected, Remapt needs Bluetooth access.", MaterialTheme.colorScheme.error)
+            Hint("To tell whether a Bluetooth device is connected, PlusKey needs Bluetooth access.", MaterialTheme.colorScheme.error)
             FilledTonalButton({ askBt.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }) { Text("Allow Bluetooth access") }
         }
     }

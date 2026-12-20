@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Watches the two things Remapt depends on, button access (accessibility) and Shizuku, and posts
+ * Watches the two things PlusKey depends on, button access (accessibility) and Shizuku, and posts
  * a notification with a one-tap fix when either has been down for a minute. Also runs the
  * automatic backup check, since both wake on the same 15-minute timer.
  */

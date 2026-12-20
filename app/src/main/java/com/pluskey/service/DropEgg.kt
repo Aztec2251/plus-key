@@ -40,7 +40,7 @@ class DropEgg(private val ctx: Context) {
             PixelFormat.TRANSLUCENT,
         ).apply {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-            title = "Remapt drop"
+            title = "PlusKey drop"
         }
         if (runCatching { wm.addView(v, lp) }.isFailure) return
         view = v

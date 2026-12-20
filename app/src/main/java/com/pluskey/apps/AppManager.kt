@@ -65,7 +65,7 @@ object AppManager {
     }
 
     /**
-     * Never touched, whatever anyone picks: Remapt itself, and Shizuku (which Remapt needs to undo
+     * Never touched, whatever anyone picks: PlusKey itself, and Shizuku (which PlusKey needs to undo
      * anything). Any package with "shizuku" in its name counts, so forks and the manager app are safe too.
      */
     fun isLocked(pkg: String, own: String = "com.pluskey") =
@@ -170,7 +170,7 @@ object AppManager {
 
     /** Runs one change. Locked packages are refused here as well as in the screen. */
     suspend fun run(ctx: Context, op: Op, pkg: String): Pair<Boolean, String> {
-        if (isLocked(pkg, ctx.packageName)) return false to "Remapt never changes this app"
+        if (isLocked(pkg, ctx.packageName)) return false to "PlusKey never changes this app"
         val r = com.pluskey.toggles.Toggles.exec(command(op, pkg))
         val ok = succeeded(r.ok, r.output, pkg)
         return ok to r.output.ifBlank { if (ok) "Done" else "Failed" }

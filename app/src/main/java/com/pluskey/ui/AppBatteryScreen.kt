@@ -165,7 +165,7 @@ fun AppBatteryScreen() {
         title = { Text("Change ${targets.size} apps?") },
         text = {
             Text(changes.entries.sortedBy { it.key.ordinal }.joinToString("\n") { "${it.key.label}: ${it.value.label}" } +
-                "\n\nRemapt and Shizuku are never changed in bulk.")
+                "\n\nPlusKey and Shizuku are never changed in bulk.")
         },
         confirmButton = { TextButton({ confirm = false; AppOps.apply(targets.map { it.pkg }, changes.toMap()) }) { Text("Apply") } },
         dismissButton = { TextButton({ confirm = false }) { Text("Cancel") } },
@@ -257,7 +257,7 @@ private fun AppDetail(a: AppOps.App) {
         }
     }
     Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (a.protected) Text("Blocking this app can stop Remapt from working.", color = Color(0xFFFFB020),
+        if (a.protected) Text("Blocking this app can stop PlusKey from working.", color = Color(0xFFFFB020),
             style = MaterialTheme.typography.bodySmall)
         Op.entries.forEach { op ->
             val mode = exact?.get(op)
